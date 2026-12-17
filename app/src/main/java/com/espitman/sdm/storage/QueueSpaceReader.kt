@@ -1,0 +1,86 @@
+package com.espitman.sdm.storage
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import com.espitman.sdm.data.AppRepositories
+import com.espitman.sdm.data.settings.SettingsRepository
+import com.espitman.sdm.domain.Download
+import com.espitman.sdm.download.DownloadPartFile
+import com.espitman.sdm.download.DownloadQueuePolicy
+import com.espitman.sdm.download.FolderSegmentCheckpoint
+import com.espitman.sdm.download.SegmentedTransferPolicy
+import com.espitman.sdm.torrent.TorrentStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+internal data class QueueSpaceSnapshot(val count: Int, val volumes: List<QueueVolume>)
+
+private fun volumeKey(tree: String): String {
+    val uri = Uri.parse(tree)
+    if (ExternalStorageVolume.isExternalStorageAuthority(uri.authority)) {
+        val document = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+        ExternalStorageVolume.volumeIdFromDocumentId(document)?.let { return it.lowercase() }
+    }
+    // Providers without a known physical volume must not borrow phone capacity.
+    return tree
+}
+
+internal fun httpQueueFile(record: Download, connections: Int, copying: Int?): QueueFile {
+    val size = record.totalBytes
+    val destination = record.destinationPath?.takeIf { !DownloadDestinationRef.isContentUri(it) }?.let(::File)
+    val part = destination?.takeIf { it.parentFile != null }?.let(DownloadPartFile::forDestination)
+    val contiguous = part?.length() ?: 0L
+    val staged = copying != null || (size != null && size > 0 && (contiguous == size ||
+        (destination?.length() == size && record.downloadedBytes == size)))
+    if (staged) {
+        val percent = copying?.coerceIn(0, 100) ?: 0
+        val written = size?.let { it / 100 * percent + it % 100 * percent / 100 } ?: 0L
+        return QueueFile(size, size ?: record.downloadedBytes, published = written)
+    }
+    val ranges = part?.let {
+        FolderSegmentCheckpoint.load(it, record) ?: FolderSegmentCheckpoint.legacyRanges(it, record)
+    }
+    val existing = if (ranges != null) {
+        // The merge output may already contain part of the verified ranges.
+        val segments = FolderSegmentCheckpoint.bytes(part, ranges)
+        if (segments == size && Long.MAX_VALUE - segments >= contiguous) segments + contiguous else segments
+    } else contiguous
+    return QueueFile(size, existing, segmented = ranges != null ||
+        SegmentedTransferPolicy.plan(record, contiguous, connections) != null)
+}
+
+private fun torrentQueueFile(record: Download, store: TorrentStore): QueueFile {
+    val published = if (record.destinationTreeUri == null) 0L else runCatching {
+        val indexes = store.selection(record.id).published.keys
+        if (indexes.isEmpty()) 0L else TorrentStore.inspect(store.metadata(record.id)).files
+            .filter { it.index in indexes }.sumOf { it.size }
+    }.getOrDefault(0L)
+    return QueueFile(record.totalBytes, record.downloadedBytes, published = published)
+}
+
+internal suspend fun readQueueSpace(context: Context): QueueSpaceSnapshot = withContext(Dispatchers.IO) {
+    val repository = AppRepositories.downloads(context)
+    repository.awaitInitialized()
+    val members = queueMembers(repository.downloads.value, System.currentTimeMillis())
+    val settings = SettingsRepository.get(context).settings.value
+    val slots = maxOf(settings.simultaneous.coerceIn(1, 10), DownloadQueuePolicy.occupyingIds(members).size)
+    val probe = AndroidStorageCapacityProbe(context)
+    val free = mutableMapOf<String, Long?>()
+    free[PHONE_VOLUME] = probe.queryLocalPath(AppSpecificDownloadsDirectory.from(context)).availableBytes
+    val copying = CopyProgress.percentages.value
+    val store by lazy { TorrentStore(context) }
+    val files = members.map { record ->
+        val item = if (record.isTorrent) torrentQueueFile(record, store)
+            else httpQueueFile(record, settings.connections, copying[record.id])
+        val tree = record.destinationTreeUri ?: return@map item
+        val volume = volumeKey(tree)
+        if (volume !in free) {
+            free[volume] = runCatching { probe.queryTree(tree).availableBytes }.getOrNull()
+        }
+        item.copy(volume = volume, folder = record.destinationParentDocumentUri ?: tree,
+            label = record.destinationDisplayLabel?.takeIf { it.isNotBlank() } ?: "Selected folder")
+    }
+    QueueSpaceSnapshot(files.size, estimateQueueSpace(files, slots, free))
+}

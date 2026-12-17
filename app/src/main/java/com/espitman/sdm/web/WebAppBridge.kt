@@ -67,6 +67,16 @@ class WebAppBridge(context: Context) {
     }
     private suspend fun dispatch(request: LanHttpServer.Request, browser: WebAccess.Browser): LanHttpServer.Response {
         return when {
+            request.method == "GET" && request.path == "/api/queue/storage" -> {
+                val report = loadQueueSpace(context)
+                WebRouter.json(value = JSONObject().put("summary", report.summary)
+                    .put("sections", JSONArray(report.sections.map { section ->
+                        JSONObject().put("title", section.title).put("warning", section.warning)
+                            .put("values", JSONArray(section.values.map { (label, value) ->
+                                JSONObject().put("label", label).put("value", value)
+                            }))
+                    })))
+            }
             request.method == "GET" && request.path == "/api/state" -> WebRouter.json(value = snapshot())
             request.method == "GET" && request.path == "/api/panel" -> {
                 val status = WebPanelRuntime.status.value

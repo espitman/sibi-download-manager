@@ -42,7 +42,10 @@ internal object FolderSegmentCheckpoint {
         }
     } catch (_: Exception) { null }
     /** Older builds wrote range files before writing a checkpoint. */
-    fun recoverLegacy(part: File, download: Download): List<TransferByteRange>? {
+    fun recoverLegacy(part: File, download: Download): List<TransferByteRange>? =
+        legacyRanges(part, download)?.also { save(part, it, download) }
+
+    fun legacyRanges(part: File, download: Download): List<TransferByteRange>? {
         if (download.downloadedBytes == 0L || part.length() > 0L || marker(part).exists()) return null
         val siblings = part.parentFile?.listFiles().orEmpty()
         val segmentFiles = siblings.filter { it.name.startsWith(part.name + ".segment-") }
@@ -53,7 +56,6 @@ internal object FolderSegmentCheckpoint {
                 !segment.isFile || segment.length() > range.length
             }
         ) return null
-        save(part, ranges, download)
         return ranges
     }
 

@@ -42,7 +42,12 @@ class AndroidStorageCapacityProbe(
     private fun queryLocalVolume(tree: Uri): StorageCapacity? {
         val volume = resolveStorageVolume(tree) ?: return null
         val directory = directoryOf(volume) ?: return null
-        return queryLocalPath(directory)
+        // Never climb to the parent filesystem if a removable mount has disappeared.
+        if (volume.state !in setOf(Environment.MEDIA_MOUNTED, Environment.MEDIA_MOUNTED_READ_ONLY)) return null
+        return runCatching {
+            val stat = StatFs(directory.absolutePath)
+            StorageCapacity.from(stat.totalBytes, stat.availableBytes)
+        }.getOrNull()
     }
 
     private fun resolveStorageVolume(tree: Uri): StorageVolume? {

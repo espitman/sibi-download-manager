@@ -69,7 +69,7 @@ function renderDownloads() {
   const pauseSelected=selection?.action==='pause';
   const bulkControl=(text,action,glyph,disabled=false,cls='')=>button(text,action,glyph,cls).replace('<button',disabled?'<button disabled':'<button');
   const bulk=state.selected.size?`<div class="bulk download-bulk" role="group" aria-label="Selected downloads"><button class="plain clear-selection" data-action="clear-download-selection" aria-label="Clear selection">${icon('close')}</button><span class="selection">${state.selected.size} selected</span>${bulkControl(pauseSelected?'Pause':'Resume','bulk-toggle',pauseSelected?'pause':'play',!selection?.ids.length)}${button('Priority','bulk-priority','priority')}${bulkControl('Refresh links','bulk-refresh-links','link',!selection?.refresh)}${bulkControl('Move to top','bulk-top','download',!selection?.top)}${button('Remove','bulk-remove','close','danger')}</div>`:'';
-  $('#app').innerHTML=shell('Downloads',`<section class="stats">${stats}</section><nav class="tabs" aria-label="Download filters">${tabs}</nav>${list}${bulk}${state.tab==='queue'&&rows().some(row=>row.readyToStart)?`<div class="queue-drop-top" data-queue-drop-top><span>${icon('arrow-up')}Drop here to reorder</span>${button('Move to top','bulk-top',null,'primary').replace('<button',state.selected.size?'<button':'<button disabled')}</div>`:''}`);
+  $('#app').innerHTML=shell('Downloads',`<section class="stats">${stats}</section><nav class="tabs" aria-label="Download filters">${tabs}</nav>${state.tab==='queue'?button('Queue storage','queue-storage','folder','plain'):''}${list}${bulk}${state.tab==='queue'&&rows().some(row=>row.readyToStart)?`<div class="queue-drop-top" data-queue-drop-top><span>${icon('arrow-up')}Drop here to reorder</span>${button('Move to top','bulk-top',null,'primary').replace('<button',state.selected.size?'<button':'<button disabled')}</div>`:''}`);
   $('#app').querySelectorAll('.download-bulk>button:not(.clear-selection)').forEach(control=>{control.setAttribute('aria-label',control.textContent.trim());control.title=control.textContent.trim();});
   const selectAll=$('#select-all'),visible=rows();
   if(selectAll){const count=visible.filter(row=>state.selected.has(row.id)).length;selectAll.checked=visible.length>0&&count===visible.length;selectAll.indeterminate=count>0&&count<visible.length;}
@@ -825,6 +825,20 @@ async function command(action,ids,confirmed=false) {
 
 function showModal(title,content,footer='',dismissLabel='Cancel') {closeFileMenu();$('#modal').classList.remove('preview-dialog','rename-folder-dialog','phone-folder-dialog','settings-reset-dialog','folder-move-dialog','schedule-dialog','link-refresh-dialog','checksum-dialog');$('#modal').innerHTML=`<header><h2>${title==='Schedule download'?icon('clock'):title==='Individual speed limit'?icon('speed'):title==='Refresh download link'?icon('link'):''}${title}</h2><button class="plain" data-action="close-modal" aria-label="Close dialog">${icon('close')}</button></header><div class="dialog-body">${content}</div><footer>${button(dismissLabel,'close-modal')}${footer}</footer>`;$('#modal').showModal();}
 async function act(action,control=null) {
+  if(action==='queue-storage'){
+    if(state.offline)return toast('Reconnect to check storage');
+    if($('#modal').open)$('#modal').close();
+    showModal('Queue storage','<div id="queue-space">Checking storage…</div>',button('Refresh','queue-storage','folder','plain'),'Close');
+    const target=$('#queue-space');
+    try{
+      const report=await api('queue/storage');
+      if(!target.isConnected)return;
+      target.innerHTML=`<p class="muted">${escapeText(report.summary)}</p>`+report.sections.map(section=>
+        `<section class="panel"><h3>${escapeText(section.title)}</h3><dl class="technical-list">${section.values.map(row=>
+          `<div><dt>${escapeText(row.label)}</dt><dd>${escapeText(row.value)}</dd></div>`).join('')}</dl>${section.warning?`<p class="danger">${escapeText(section.warning)}</p>`:''}</section>`).join('');
+    }catch(error){if(target.isConnected)target.textContent=error.message;}
+    return;
+  }
   if(action==='skip-duplicates'||action==='undo-skip-duplicates')return applyDuplicatePreview(action==='undo-skip-duplicates');
   if(action==='existing-choice')return existingChoice(control);
   if(action==='copy-panel-address'){await copyText(location.origin);return toast('Panel address copied');}

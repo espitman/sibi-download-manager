@@ -309,6 +309,8 @@ internal fun InteractiveDownloadsScreen(
     var exportLinksIds by remember { mutableStateOf<Set<String>?>(null) }
     if (importLinksOpen) ImportLinksSheet({ importLinksOpen = false }, onToast)
     exportLinksIds?.let { ids -> ExportLinksSheet(records, ids, { exportLinksIds = null }, onToast) }
+    var showQueueSpace by remember { mutableStateOf(false) }
+    if (showQueueSpace) QueueSpaceSheet { showQueueSpace = false }
     var refreshIds by remember { mutableStateOf<Set<String>?>(null) }
     refreshIds?.let { ids ->
         val targets = records.filter { it.id in ids && !it.isTorrent && it.state != DownloadState.COMPLETED }
@@ -687,6 +689,7 @@ internal fun InteractiveDownloadsScreen(
                             onDownloadAll = onDownloadAllAction,
                             onPauseAll = onPauseAllAction,
                             onClearCompleted = onClearCompletedAction,
+                            onQueueSpace = { showQueueSpace = true },
                             onImport = { importLinksOpen = true },
                             onExport = { exportLinksIds = emptySet() },
                         )
@@ -1238,6 +1241,7 @@ internal fun DownloadTabs(
     onClearCompleted: () -> Unit,
     onImport: () -> Unit,
     onExport: () -> Unit,
+    onQueueSpace: (() -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val density = LocalDensity.current
@@ -1292,7 +1296,8 @@ internal fun DownloadTabs(
                                     Triple("Pause All", SdmIcons.Pause, onPauseAll),
                                 )
                             }
-                            (actions + listOf(Triple("Import links", SdmIcons.File, onImport), Triple("Export links", SdmIcons.Share, onExport))).forEach { (label, icon, action) ->
+                            val storage = listOfNotNull(onQueueSpace?.let { Triple("Queue storage", SdmIcons.FolderPlain, it) })
+                            (actions + storage + listOf(Triple("Import links", SdmIcons.File, onImport), Triple("Export links", SdmIcons.Share, onExport))).forEach { (label, icon, action) ->
                                 Row(
                                     Modifier.fillMaxWidth().height(48.dp).clickable {
                                         menuOpen = false
