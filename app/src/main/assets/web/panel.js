@@ -479,7 +479,7 @@ async function reviewLinks() {
     const summary=result.duplicates||result.invalid
       ? `<p class="muted">${result.unique} unique · ${result.duplicates} duplicate${result.duplicates===1?'':'s'} · ${result.invalid} invalid</p>`
       : '';
-    output.innerHTML=summary+result.results.filter(row=>!row.duplicate).map(row=>`<div class="http-review-row ${row.ready?'':'error'}"><span>${icon(row.ready?'check':'close')}</span><span>${row.ready?escapeText(row.name):`Line ${row.line}: ${escapeText(row.error)}`}${row.history?`<small> · ${escapeText(row.history)}</small>`:""}</span><span>${row.ready?size(row.size):'Unavailable'}</span></div>`).join('');
+    output.innerHTML=summary+result.results.filter(row=>!row.duplicate).map(row=>`<div class="http-review-row ${row.ready?'':'error'}"><span>${icon(row.ready?'check':'close')}</span><span>${row.ready?escapeText(row.name):`Line ${row.line}: ${escapeText(row.error)}`}${[row.history,row.similarity].filter(Boolean).map(label=>`<small> · ${escapeText(label)}</small>`).join("")}</span><span>${row.ready?size(row.size):'Unavailable'}</span></div>`).join('');
   } catch(error){if(output.isConnected&&input.value===text&&$('#modal').open)output.textContent=error.message;}
   finally{state.reviewingLinks=false;if(state.reviewAgain){state.reviewAgain=false;scheduleLinkReview();}}
 }

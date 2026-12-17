@@ -91,6 +91,24 @@ internal fun AddDownloadSheet(
     val parsedLinks = remember(url) { parseDownloadLinks(url) }
     val singleUrl = parsedLinks.urls.singleOrNull()
     val records by AppRepositories.downloads(context).downloads.collectAsState()
+    var checkNumber by remember(url) { mutableIntStateOf(0) }
+    var checking by remember(url) { mutableStateOf(false) }
+    var similarity by remember(url) { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(url, checkNumber) {
+        if (checkNumber == 0 || requestContext != null) return@LaunchedEffect
+        checking = true
+        similarity = emptyList()
+        try {
+            similarity = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.espitman.sdm.download.checkSimilarFiles(
+                    parsedLinks.urls, records, AppRepositories.metadataRetriever(),
+                    com.espitman.sdm.storage.ContentResolverCompletedFileProbe(context),
+                )
+            }
+        } finally {
+            checking = false
+        }
+    }
     val history by produceState("", parsedLinks.urls, records, selectedContext != null) {
         value = ""
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -253,6 +271,13 @@ internal fun AddDownloadSheet(
                         Row(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             FieldTool("Paste", SdmIcons.Paste, enabled = !isSubmitting) { clipboard.getText()?.text?.let(::applyUrl) }
                             FieldTool("Clear", SdmIcons.Close, enabled = !isSubmitting) { applyUrl("") }
+                            if (requestContext == null && parsedLinks.urls.isNotEmpty()) {
+                                FieldTool(if (checking) "Checking…" else "Check similar files", SdmIcons.Search,
+                                    enabled = !checking && !isSubmitting) { checkNumber++ }
+                            }
+                        }
+                        similarity.forEach { message ->
+                            Text(message, color = SdmGoldHigh, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
                         }
                         urlError?.let {
                             Text(

@@ -18,7 +18,9 @@ import org.json.JSONObject
 
 /** Read-only probes: no destination allocation, record insertion or transfer scheduling. */
 internal object WebHttpReview {
-    suspend fun inspect(links: List<String>, retriever: DownloadMetadataRetriever, records: List<Download> = emptyList()): JSONObject = coroutineScope {
+    suspend fun inspect(links: List<String>, retriever: DownloadMetadataRetriever, records: List<Download> = emptyList(),
+        probe: com.espitman.sdm.storage.CompletedFileProbe = com.espitman.sdm.storage.FilesystemCompletedFileProbe,
+    ): JSONObject = coroutineScope {
         require(links.size in 1..100 && links.all { it.length in 1..8192 }) { "Add between 1 and 100 valid-length links" }
         val slots = Semaphore(4)
         val entries = com.espitman.sdm.domain.classifyDownloadLinks(links)
@@ -34,6 +36,7 @@ internal object WebHttpReview {
                 try {
                     when (val result = retriever.retrieve(url)) {
                         is DownloadMetadataResult.Success -> row.put("ready", true)
+                            .put("similarity", com.espitman.sdm.download.similarFile(result.metadata, records, probe)?.label)
                             .put("name", result.metadata.suggestedFilename)
                             .put("size", result.metadata.contentLength ?: JSONObject.NULL)
                         is DownloadMetadataResult.Failure -> row.put("ready", false)

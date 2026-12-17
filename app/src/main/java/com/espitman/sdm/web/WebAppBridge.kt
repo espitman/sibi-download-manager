@@ -314,7 +314,10 @@ class WebAppBridge(context: Context) {
                 val array = WebRouter.body(request).getJSONArray("links")
                 require(array.length() in 1..100) { "Add between 1 and 100 links" }
                 val links = (0 until array.length()).map { array.getString(it).trim() }
-                WebRouter.json(value = WebHttpReview.inspect(links, AppRepositories.metadataRetriever(), repository.downloads.value))
+                WebRouter.json(value = WebHttpReview.inspect(
+                    links, AppRepositories.metadataRetriever(), repository.downloads.value,
+                    com.espitman.sdm.storage.ContentResolverCompletedFileProbe(context),
+                ))
             }
             request.method == "POST" && request.path == "/api/downloads/add" -> {
                 val body = WebRouter.body(request)

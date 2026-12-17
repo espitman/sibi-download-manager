@@ -7,6 +7,30 @@ import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
 class WebHttpReviewTest {
+    @Test fun panelReceivesTheAppVerdictEvenWhenStorageGoesAway() = runBlocking {
+        val record = com.espitman.sdm.domain.Download(
+            id = "previous", url = "https://example.org/old", fileName = "old.bin",
+            state = com.espitman.sdm.domain.DownloadState.COMPLETED, createdAtEpochMillis = 1,
+            completedAtEpochMillis = 2, totalBytes = 10, downloadedBytes = 10,
+            referenceSha256 = "ab".repeat(32), destinationPath = "content://test/drive",
+        )
+        val metadata = DownloadMetadata("https://example.org/new", 10, referenceSha256 = record.referenceSha256)
+        val retriever = object : DownloadMetadataRetriever {
+            override suspend fun retrieve(url: String) = DownloadMetadataResult.Success(metadata)
+        }
+        for (readable in listOf(true, false)) {
+            val probe = com.espitman.sdm.storage.CompletedFileProbe { readable }
+            val records = listOf(record)
+            val expected = com.espitman.sdm.download.checkSimilarFiles(listOf(metadata.url), records, retriever, probe)
+            val row = WebHttpReview.inspect(listOf(metadata.url), retriever, records, probe)
+                .getJSONArray("results").getJSONObject(0)
+            assertEquals(expected.single(), row.getString("similarity"))
+            assertEquals(!readable, expected.single().contains("unavailable"))
+            assertTrue(row.getBoolean("ready"))
+        }
+    }
+
+
     @Test fun preservesInputOrderAndContainsFailuresWithBoundedParallelism() = runBlocking {
         val active=AtomicInteger();val maximum=AtomicInteger()
         val retriever=object:DownloadMetadataRetriever {
