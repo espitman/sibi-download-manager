@@ -1,5 +1,9 @@
 package com.espitman.sdm.web
 
+import com.espitman.sdm.domain.Download
+import com.espitman.sdm.domain.historyLabel
+import com.espitman.sdm.domain.matchDownloadHistory
+import com.espitman.sdm.network.BrowserRequestContextRegistry
 import com.espitman.sdm.network.DownloadMetadataRetriever
 import com.espitman.sdm.network.DownloadMetadataResult
 import com.espitman.sdm.domain.ErrorReportSanitizer
@@ -14,15 +18,19 @@ import org.json.JSONObject
 
 /** Read-only probes: no destination allocation, record insertion or transfer scheduling. */
 internal object WebHttpReview {
-    suspend fun inspect(links: List<String>, retriever: DownloadMetadataRetriever): JSONObject = coroutineScope {
+    suspend fun inspect(links: List<String>, retriever: DownloadMetadataRetriever, records: List<Download> = emptyList()): JSONObject = coroutineScope {
         require(links.size in 1..100 && links.all { it.length in 1..8192 }) { "Add between 1 and 100 valid-length links" }
         val slots = Semaphore(4)
         val entries = com.espitman.sdm.domain.classifyDownloadLinks(links)
+        val history = matchDownloadHistory(entries.mapNotNull { it.url }, records, false) {
+            BrowserRequestContextRegistry.get(it) != null
+        }
         val results = entries.mapIndexed { index, entry -> async {
             slots.withPermit {
                 val row = JSONObject().put("line", index + 1)
                 if (entry.duplicate) return@withPermit row.put("duplicate", true)
                 val url = entry.url ?: return@withPermit row.put("ready", false).put("error", "Invalid download URL")
+                row.put("history", history[url].orEmpty().historyLabel())
                 try {
                     when (val result = retriever.retrieve(url)) {
                         is DownloadMetadataResult.Success -> row.put("ready", true)

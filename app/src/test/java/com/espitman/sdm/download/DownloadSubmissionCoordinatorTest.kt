@@ -389,6 +389,25 @@ class DownloadSubmissionCoordinatorTest {
     }
 
     @Test
+    fun distinctPrivateSessionsNeverShareAnInFlightRequest() = runBlocking {
+        val url = "https://example.com/missing.mp4"
+        val gate = CompletableDeferred<Unit>()
+        val retriever = FakeMetadataRetriever(
+            DownloadMetadataResult.Failure.HttpError(url = url, statusCode = 404, statusMessage = "Not Found")
+        ).apply { delayDeferred = gate }
+        val coordinator = coordinator(FakeDownloadRepository(), retriever, FakeTransferStarter())
+        val first = com.espitman.sdm.network.ScopedRequestContext(url, isPrivate = true)
+        val requests = listOf(first, first.copy()).map { session ->
+            async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                coordinator.submit(url, startNow = true, requestContext = session)
+            }
+        }
+        gate.complete(Unit)
+        requests.forEach { it.await() }
+        assertEquals(2, retriever.calls.size)
+    }
+
+    @Test
     fun concurrentDuplicateSubmissionsAreDedupedToOneRecordAndOneStart() = runBlocking {
         val repository = FakeDownloadRepository()
         val gate = CompletableDeferred<Unit>()

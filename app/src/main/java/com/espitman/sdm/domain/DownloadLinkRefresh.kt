@@ -17,7 +17,8 @@ object DownloadLinkRefresh {
             "Pause this download before replacing its link."
         }
         require(restart || canPreserve(download, metadata)) { "This file needs a confirmed restart." }
-        return download.copy(url = metadata.url, mimeType = metadata.contentType, etag = metadata.etag,
+        return download.copy(url = metadata.url,
+            sourceKey = download.sourceKey.takeIf { it == SESSION_ONLY || download.url == metadata.url }, mimeType = metadata.contentType, etag = metadata.etag,
             lastModified = metadata.lastModified, totalBytes = metadata.contentLength,
             acceptsRanges = metadata.acceptsRanges, referenceSha256 = metadata.referenceSha256,
             downloadedBytes = if (restart) 0 else download.downloadedBytes, state = DownloadState.PAUSED,

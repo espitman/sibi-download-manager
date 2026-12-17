@@ -34,6 +34,9 @@ import com.espitman.sdm.domain.DownloadUrl
 import com.espitman.sdm.domain.DownloadSchedule
 import androidx.compose.ui.platform.LocalContext
 import com.espitman.sdm.data.AppRepositories
+import com.espitman.sdm.domain.historyLabel
+import com.espitman.sdm.domain.matchDownloadHistory
+import com.espitman.sdm.network.BrowserRequestContextRegistry
 import com.espitman.sdm.download.DownloadSubmissionCoordinator
 import com.espitman.sdm.notification.NotificationPermissionHandoff
 import com.espitman.sdm.notification.rememberTransferNotificationPermissionPreparer
@@ -87,6 +90,16 @@ internal fun AddDownloadSheet(
     }
     val parsedLinks = remember(url) { parseDownloadLinks(url) }
     val singleUrl = parsedLinks.urls.singleOrNull()
+    val records by AppRepositories.downloads(context).downloads.collectAsState()
+    val history by produceState("", parsedLinks.urls, records, selectedContext != null) {
+        value = ""
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val matches = matchDownloadHistory(parsedLinks.urls, records, selectedContext != null) {
+                BrowserRequestContextRegistry.get(it) != null
+            }
+            parsedLinks.urls.flatMap { matches[it].orEmpty() }.historyLabel()
+        }
+    }
     val fileName = if (singleUrl == null) {
         "${parsedLinks.urls.size} download links"
     } else {
@@ -262,6 +275,8 @@ internal fun AddDownloadSheet(
                                     val summary = if (parsedLinks.duplicates > 0 || parsedLinks.invalidLines.isNotEmpty()) {
                                         "${parsedLinks.urls.size} unique · ${parsedLinks.duplicates} duplicate${if (parsedLinks.duplicates == 1) "" else "s"} · ${parsedLinks.invalidLines.size} invalid"
                                     } else fileType
+                                    if (history.isNotEmpty()) Text(history, color = SdmGoldHigh,
+                                        fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     Text(summary, color = SdmMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
                                 }
                             }

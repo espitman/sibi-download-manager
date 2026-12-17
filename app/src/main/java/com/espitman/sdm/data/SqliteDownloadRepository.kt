@@ -157,7 +157,11 @@ class SqliteDownloadRepository(
         nowEpochMillis: Long,
         error: String?,
     ): Download = mutate(id) { current ->
-        DownloadStateMachine.transition(current, to, nowEpochMillis, error)
+        val next = DownloadStateMachine.transition(current, to, nowEpochMillis, error)
+        // Older rows can still have a grant. Remember its scope before completion clears it.
+        if (to == DownloadState.COMPLETED && current.sourceKey == null &&
+            com.espitman.sdm.network.BrowserRequestContextRegistry.get(id) != null
+        ) next.copy(sourceKey = com.espitman.sdm.domain.SESSION_ONLY) else next
     }
 
     override suspend fun alignDownloadedBytes(
@@ -528,7 +532,9 @@ class SqliteDownloadRepository(
                         current.etag == expected.etag && current.totalBytes == expected.totalBytes) {
                         "Download changed. Check the link again."
                     }
-                    updated = com.espitman.sdm.domain.DownloadLinkRefresh.replacement(current, metadata, restart, now)
+                    val replacement = com.espitman.sdm.domain.DownloadLinkRefresh.replacement(current, metadata, restart, now)
+                    updated = if (com.espitman.sdm.network.BrowserRequestContextRegistry.get(id) != null)
+                        replacement.copy(sourceKey = com.espitman.sdm.domain.SESSION_ONLY) else replacement
                     current.destinationPath?.let { path ->
                         part = com.espitman.sdm.download.DownloadPartFile.forDestination(java.io.File(path))
                     }
@@ -751,7 +757,7 @@ class SqliteDownloadRepository(
 
     private companion object {
         val COLUMNS = arrayOf(
-            "id", "url", "file_name", "mime_type", "etag", "last_modified", "destination_path", "total_bytes",
+            "id", "url", "source_key", "file_name", "mime_type", "etag", "last_modified", "destination_path", "total_bytes",
             "downloaded_bytes", "state", "error", "priority", "sort_order", "created_at", "updated_at",
             "started_at", "completed_at", "accepts_ranges", "reference_sha256", "automatic_retry_count", "failed_at",
             "destination_tree_uri", "destination_display_label", "destination_parent_document_uri", "pause_cause",
@@ -793,6 +799,7 @@ private fun Download.toValues() = ContentValues().apply {
     put("automatic_retry_count", automaticRetryCount)
     putNullable("failed_at", failedAtEpochMillis)
     putNullable("destination_tree_uri", destinationTreeUri)
+    putNullable("source_key", sourceKey)
     putNullable("destination_parent_document_uri", destinationParentDocumentUri)
     putNullable("destination_display_label", destinationDisplayLabel)
     putNullable("pause_cause", pauseCause?.name)
@@ -826,6 +833,7 @@ private fun Cursor.toDownload() = Download(
     id = getString(getColumnIndexOrThrow("id")),
     url = getString(getColumnIndexOrThrow("url")),
     fileName = getString(getColumnIndexOrThrow("file_name")),
+    sourceKey = nullableString("source_key"),
     mimeType = nullableString("mime_type"),
     etag = nullableString("etag"),
     lastModified = nullableString("last_modified"),

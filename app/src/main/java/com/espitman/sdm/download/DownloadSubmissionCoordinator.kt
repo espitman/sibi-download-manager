@@ -58,7 +58,17 @@ class DownloadSubmissionCoordinator(
     ),
 ) {
     private val dedupeMutex = Mutex()
-    private val inFlightSubmissions = mutableMapOf<String, Deferred<SubmissionResult>>()
+    private class Identity(private val value: Any?) {
+        override fun equals(other: Any?) = other is Identity && value === other.value
+        override fun hashCode() = System.identityHashCode(value)
+    }
+
+    private data class SubmissionKey(
+        val url: String, val startNow: Boolean, val schedule: DownloadSchedule?, val limit: Long?,
+        val held: Boolean, val allocator: Identity, val session: Identity,
+    )
+
+    private val inFlightSubmissions = mutableMapOf<SubmissionKey, Deferred<SubmissionResult>>()
 
     suspend fun submit(
         url: String,
@@ -78,7 +88,8 @@ class DownloadSubmissionCoordinator(
             }
         }
 
-        val dedupeKey = "$validatedUrl|$startNow|$schedule|$speedLimitBytesPerSecond|$deferUntilResumed|${destinationAllocatorOverride?.let { System.identityHashCode(it) }}|${requestContext?.let { "${it.scopeKey}:${System.identityHashCode(it)}" } ?: "public"}"
+        val dedupeKey = SubmissionKey(validatedUrl, startNow, schedule, speedLimitBytesPerSecond,
+            deferUntilResumed, Identity(destinationAllocatorOverride), Identity(requestContext))
         return coroutineScope {
             var myDeferred: Deferred<SubmissionResult>? = null
             var isLeader = false
@@ -156,6 +167,8 @@ class DownloadSubmissionCoordinator(
                 val download = Download(
                     id = downloadId,
                     url = metadata.url,
+                    sourceKey = if (requestContext != null) com.espitman.sdm.domain.SESSION_ONLY
+                        else com.espitman.sdm.domain.sourceKey(validatedUrl),
                     fileName = allocated.fileName,
                     mimeType = metadata.contentType,
                     etag = metadata.etag,
