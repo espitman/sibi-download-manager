@@ -12,6 +12,14 @@
 
 # SDM implementation rules
 
+## Web panel is a presentation layer for the Android app
+
+- The phone app is the sole authority for product behavior, data and operations. The web panel may only display app-provided state, collect input and forward explicit user actions to the phone.
+- Never add web-only features, independent work, background processing of downloads, or separate business rules in JavaScript or web API handlers. Implement each capability in the Android app first. Both interfaces must use the same app logic.
+- Keep validation, duplicate detection, eligibility, queue order, status, counts, scheduling, retries, storage decisions and transfer execution in shared Android code. API handlers only authenticate, decode requests, invoke that code and serialize its results.
+- Browser code may manage presentation, navigation, form drafts and transport. When disconnected, show the connection state and never simulate outcomes or run operations locally.
+- Verify that the same inputs produce the same decisions on the phone and in the web panel. Fix discrepancies in the shared implementation.
+
 ## Design fidelity is mandatory
 
 - The Open Design prototype at `/Users/espitman/Library/Application Support/Open Design/namespaces/release-stable/data/projects/13ab3c0f-1414-409f-934f-981d4a24c89f/index.html` is the single visual and interaction source of truth.
