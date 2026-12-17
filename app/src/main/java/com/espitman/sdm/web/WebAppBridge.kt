@@ -7,7 +7,7 @@ import com.espitman.sdm.data.settings.automaticRetry
 import com.espitman.sdm.download.DownloadTransferService
 import com.espitman.sdm.download.HttpConnectionTelemetry
 import com.espitman.sdm.domain.DownloadState
-import com.espitman.sdm.ui.RecentTransferSpeedTracker
+import com.espitman.sdm.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
@@ -37,6 +37,22 @@ class WebAppBridge(context: Context) {
                 com.espitman.sdm.storage.CompletedTorrentFolderMoveCoordinator.recover(context, repository)
                 movesRecovered = true
             }
+        }
+        // Read-only previews must not evict idempotency keys of actual commands.
+        if (request.method == "POST" && request.path in setOf("/api/files/view", "/api/view", "/api/schedule/preview", "/api/downloads/removal-preview")) {
+            val body = WebRouter.body(request)
+            if (request.path == "/api/files/view") return@runBlocking WebRouter.json(
+                value = WebFiles(context).list(repository.downloads.value, body.optString("query")))
+            if (request.path == "/api/view") return@runBlocking WebRouter.json(value = snapshot(body))
+            if (request.path == "/api/downloads/removal-preview") {
+                val ids = body.getJSONArray("ids")
+                val targets = downloadsSelectionDeleteTargets(repository.downloads.value,
+                    (0 until ids.length()).map { ids.getString(it) }.toSet())
+                return@runBlocking WebRouter.json(value = JSONObject().put("completed", targets.completedIds.size)
+                    .put("incomplete", targets.incompleteIds.size))
+            }
+            val schedule = WebSchedule.decode(body.get("schedule"))
+            return@runBlocking WebRouter.json(value = JSONObject().put("summary", scheduleSummary(schedule)))
         }
         if (request.method == "POST") {
             val key = request.headers["idempotency-key"] ?: throw IllegalArgumentException("Command key is required")
@@ -87,11 +103,15 @@ class WebAppBridge(context: Context) {
                 val store = com.espitman.sdm.torrent.TorrentStore(context)
                 val contents = com.espitman.sdm.torrent.TorrentStore.inspect(store.metadata(id))
                 val selection = store.selection(id)
+                val progress = com.espitman.sdm.torrent.TorrentRuntime.telemetry.value[id]?.fileProgress
+                    ?: store.progress(id)?.takeIf { it.downloaded == record.downloadedBytes }?.files.orEmpty()
                 val info = com.frostwire.jlibtorrent.TorrentInfo(contents.metadata)
                 WebRouter.json(value = JSONObject().put("id", id).put("name", contents.name).put("magnet", contents.magnet)
                     .put("hash", info.infoHashV1().toHex()).put("total", contents.files.sumOf { it.size })
                     .put("seed", selection.seed).put("trackers", JSONArray(info.trackers().take(200).map { it.url() }))
                     .put("files", JSONArray(contents.files.map { JSONObject().put("index", it.index).put("path", it.path)
+                        .put("progress", com.espitman.sdm.ui.torrentFilePercent(record.state,
+                            it.index in selection.selected, it.size, progress[it.index]) ?: JSONObject.NULL)
                         .put("size", it.size).put("selected", it.index in selection.selected) })))
             }
             request.method == "POST" && request.path == "/api/torrent/seed" -> {
@@ -482,8 +502,8 @@ class WebAppBridge(context: Context) {
                     val changed=WebQueueCommands.moveGroupToTop(repository,selected,System.currentTimeMillis())
                     for(id in selected) {
                         val record=repository.get(id)
-                        results.put(JSONObject().put("id",id).put("accepted",record!=null&&record.state!=DownloadState.COMPLETED)
-                            .apply { if(record==null)put("error","Download no longer exists") else if(record.state==DownloadState.COMPLETED)put("error","Completed downloads cannot be reordered") })
+                        results.put(JSONObject().put("id",id).put("accepted",record != null && canReorderDownload(record))
+                            .apply { if(record==null)put("error","Download no longer exists") else if (!canReorderDownload(record)) put("error","Completed downloads cannot be reordered") })
                     }
                     if(changed) AppRepositories.queueScheduler(context).schedule()
                     return WebRouter.json(value=JSONObject().put("results",results).put("changed",changed))
@@ -492,14 +512,16 @@ class WebAppBridge(context: Context) {
                     val id = ids.getString(i)
                     val record = repository.get(id)
                     if (record == null) { results.put(JSONObject().put("id", id).put("error", "Download no longer exists")); continue }
+                    val available = availableTransferAction(record, SettingsRepository.get(context).settings.value.automaticRetry(),
+                        System.currentTimeMillis(), com.espitman.sdm.torrent.TorrentRuntime.telemetry.value[id]?.seeding == true)
+                    if ((action == "pause" && available != TransferCardAction.Pause) ||
+                        (action == "cancel" && record.state == DownloadState.COMPLETED)) {
+                        results.put(JSONObject().put("id", id).put("accepted", false).put("error", "Action no longer available"))
+                        continue
+                    }
                     if (action in setOf("resume", "retry")) {
-                        val error = when {
-                            record.state !in setOf(DownloadState.QUEUED, DownloadState.PAUSED, DownloadState.FAILED, DownloadState.CANCELLED) -> "Download is already active or complete"
-                            record.schedule?.isOpen(System.currentTimeMillis()) == false -> "Waiting for scheduled time"
-                            !AppRepositories.networkRestriction(context).allowsTransfers() -> "Reconnect the phone to an allowed network before resuming"
-                            com.espitman.sdm.domain.DownloadFailure.classify(record.error) == com.espitman.sdm.domain.DownloadFailure.BROWSER_SESSION_EXPIRED -> "Sign in using the SDM Browser session before retrying this protected link"
-                            else -> null
-                        }
+                        val error = resumeBlockReason(record, System.currentTimeMillis(),
+                            AppRepositories.networkRestriction(context).allowsTransfers())
                         if (error != null) { results.put(JSONObject().put("id", id).put("accepted", false).put("error", error)); continue }
                     }
                     when (action) {
@@ -524,21 +546,32 @@ class WebAppBridge(context: Context) {
             else -> WebRouter.json(404, JSONObject().put("error", "Endpoint not found"))
         }
     }
-    @Synchronized private fun snapshot(): JSONObject {
+    @Synchronized private fun snapshot(input: JSONObject? = null): JSONObject {
         val now = System.currentTimeMillis()
         val hidden = com.espitman.sdm.ui.CompletedDownloadsVisibility(context).hiddenIds()
         val records = repository.downloads.value.filterNot { it.state == DownloadState.COMPLETED && it.id in hidden }
         val rates = speeds.bytesPerSecondById(records, now)
         val settings = SettingsRepository.get(context).settings.value
+        val telemetry = com.espitman.sdm.torrent.TorrentRuntime.telemetry.value
+        val copying = com.espitman.sdm.storage.CopyProgress.percentages.value
+        val retry = settings.automaticRetry()
+        val cards = mutableListOf<DownloadCardModel>()
         val downloads = JSONArray(records.map { download ->
-            val torrent = com.espitman.sdm.torrent.TorrentRuntime.telemetry.value[download.id]
+            val torrent = telemetry[download.id]
             val savedTorrent = if (download.isTorrent && torrent == null)
                 com.espitman.sdm.torrent.TorrentStore(context).progress(download.id)?.takeIf { it.downloaded == download.downloadedBytes } else null
             val uploaded = torrent?.uploaded ?: savedTorrent?.uploaded ?: 0L
+            val rate = torrent?.downloadRate?.toLong() ?: rates[download.id] ?: 0L
+            val view = downloadPresentation(download, now, rate, retry, copying[download.id], torrent?.seeding == true)
+            cards += view.card
             JSONObject().put("id", download.id).put("name", download.fileName).put("state", download.state.name)
-                .put("readyToStart", com.espitman.sdm.download.DownloadQueuePolicy.readyToStart(download, now))
+                .put("readyToStart", view.card.readyToStart)
+                .put("command", view.command ?: JSONObject.NULL).put("commandLabel", view.label)
+                .put("canRefresh", view.canRefresh).put("movable", view.movable).put("canCancel", view.movable)
+                .put("status", view.status).put("eta", view.eta).put("scheduleSummary", scheduleSummary(download.schedule, now))
+                .put("percent", (view.card.progress * 100).toInt())
                 .put("downloaded", download.downloadedBytes).put("total", download.totalBytes ?: JSONObject.NULL)
-                .put("speed", torrent?.downloadRate?.toLong() ?: rates[download.id] ?: 0L)
+                .put("speed", rate)
                 .put("connections", if (download.state in setOf(DownloadState.CONNECTING, DownloadState.DOWNLOADING)) HttpConnectionTelemetry.active.value[download.id] ?: 0 else 0)
                 .put("torrent", download.isTorrent).put("peers", torrent?.peers ?: 0).put("seeds", torrent?.seeds ?: 0)
                 .put("uploadRate", torrent?.uploadRate ?: 0).put("seeding", torrent?.seeding ?: false)
@@ -559,7 +592,29 @@ class WebAppBridge(context: Context) {
                 .put("error", download.error ?: JSONObject.NULL).put("speedLimit", download.speedLimitBytesPerSecond ?: JSONObject.NULL)
                 .put("referenceSha256", download.referenceSha256 ?: JSONObject.NULL)
         })
+        val query = input?.optString("query").orEmpty()
+        val selected = input?.optJSONArray("selected")
+        val ids = if (selected == null) emptySet() else (0 until selected.length()).map { selected.getString(it) }.toSet()
+        val tabs = downloadTabs(records, cards, query)
+        val active = cards.filter { it.category == DownloadCategory.Active }.mapTo(hashSetOf()) { it.id }
+        val selection = downloadSelectionPresentation(records, ids, retry, now, telemetry.filterValues { it.seeding }.keys)
+        val bulk = JSONObject().put("action", selection.action).put("ids", JSONArray(selection.ids))
+            .put("refresh", selection.refresh).put("top", selection.top)
+            .put("completed", selection.completed).put("incomplete", selection.incomplete)
+        val running = (0 until downloads.length()).map { downloads.getJSONObject(it) }.filter { it.getString("id") in active }
+        val stats = downloadStatusCardValues(records, 0, running.sumOf { it.getLong("speed") }, settings.connections)
+        val panelTabs = JSONArray(DownloadCategory.entries.map { category ->
+            JSONObject().put("key", category.label.lowercase()).put("label", category.label)
+                .put("count", tabs.counts.getValue(category)).put("ids", JSONArray(tabs.ids.getValue(category)))
+        })
         return JSONObject().put("version", 1).put("appVersion", context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.1.0").put("time", now).put("device", android.os.Build.MODEL)
+            .put("networkPolicy", if (settings.wifiOnly) "Wi-Fi only" else "Phone network policy applies")
+            .put("tabs", panelTabs).put("selection", bulk).put("query", query)
+            .put("queueIds", JSONArray(orderedDownloads(records, DownloadCategory.Queued)
+                .filter { com.espitman.sdm.download.DownloadQueuePolicy.readyToStart(it, now) }.map { it.id }))
+            .put("stats", JSONObject().put("active", stats.activeCount).put("remaining", stats.remaining)
+                .put("speedLabel", stats.speedValue + " " + stats.speedUnit)
+                .put("connections", stats.connections))
             .put("saveLocation", AppRepositories.saveLocation(context).current().displayLabel)
             .put("zone", java.time.ZoneId.systemDefault().id).put("downloads", downloads).put("settings", JSONObject()
                 .put("connections", settings.connections).put("simultaneous", settings.simultaneous)

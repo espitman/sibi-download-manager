@@ -45,6 +45,16 @@ internal object WebSchedule {
                 }
             }
             "DAILY" -> {
+                if (value.has("startTime") || value.has("endTime")) {
+                    require(value.keys().asSequence().all { it in setOf("kind", "startTime", "endTime", "zone") })
+                    fun minute(key: String): Int {
+                        val raw = value.getString(key)
+                        require(raw.matches(Regex("[0-9]{2}:[0-9]{2}"))) { "Choose both daily times" }
+                        return java.time.LocalTime.parse(raw).toSecondOfDay() / 60
+                    }
+                    return DownloadSchedule(DownloadSchedule.Kind.DAILY, startMinuteOfDay = minute("startTime"),
+                        endMinuteOfDay = minute("endTime"), zoneId = value.getString("zone"))
+                }
                 require(value.keys().asSequence().all { it in setOf("kind", "startMinute", "endMinute", "zone") }) { "Invalid schedule fields" }
                 val start = number("startMinute"); val end = number("endMinute")
                 require(start < 1440 && end < 1440) { "Invalid daily time" }

@@ -60,11 +60,10 @@ internal fun mapDownloadToCard(
             trailing = "Calculating…"
         }
         DownloadState.DOWNLOADING -> {
-            val receivedAll = download.downloadedBytes > 0 && download.downloadedBytes == download.totalBytes
             if (copyPercent != null) {
                 metadataValue = "Download received"
                 trailing = "Copying · $copyPercent%"
-            } else if (receivedAll && !download.isTorrent && !download.destinationTreeUri.isNullOrBlank()) {
+            } else if (download.finalizingFile()) {
                 metadataValue = "Download received"
                 trailing = "Finalizing file…"
             } else {
@@ -198,3 +197,6 @@ internal fun automaticRetryLabel(retryAt: Long, now: Long): String {
     val seconds = ((retryAt - now).coerceAtLeast(0L) + 999L) / 1_000L
     return if(seconds == 0L) "Waiting to retry" else "Retry in ${seconds}s"
 }
+
+internal fun Download.finalizingFile() = state == DownloadState.DOWNLOADING &&
+    downloadedBytes > 0 && downloadedBytes == totalBytes && !isTorrent && !destinationTreeUri.isNullOrBlank()

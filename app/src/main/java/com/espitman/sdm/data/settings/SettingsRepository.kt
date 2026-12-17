@@ -27,6 +27,17 @@ data class SdmSettings(
     val dailyPauseMinute: Int = 420,
 )
 
+internal fun SdmSettings.validate() {
+    require(connections in listOf(8, 16, 24, 32)) { "Connections must be 8, 16, 24, or 32" }
+    require(simultaneous in 1..10) { "Simultaneous downloads must be between 1 and 10" }
+    require(retryCount in 0..10) { "Retry count must be between 0 and 10" }
+    require(retryDelaySeconds in com.espitman.sdm.domain.AutomaticRetrySettings.DELAYS) { "Choose a retry delay up to 3 minutes" }
+    require(speedLimitMbps.isFinite() && speedLimitMbps in 1f..30f) { "Speed limit must be between 1 and 30 MB/s" }
+    require(theme in listOf("dark", "light")) { "Invalid theme" }
+    require(dailyResumeMinute in 0..1439 && dailyPauseMinute in 0..1439 && dailyResumeMinute != dailyPauseMinute) { "Choose different valid resume and pause times" }
+    require(keepActiveDuration in listOf("downloading", "queue"))
+}
+
 fun SdmSettings.automaticRetry() = com.espitman.sdm.domain.AutomaticRetrySettings(retryCount, retryDelaySeconds)
 
 /** Retains the original preference file and keys, so no destructive migration is needed. */
@@ -43,14 +54,7 @@ class SettingsRepository internal constructor(private val preferences: SharedPre
     @Synchronized
     fun update(transform: (SdmSettings) -> SdmSettings) {
         val value = transform(read())
-        require(value.retryCount in 0..10 && value.retryDelaySeconds in com.espitman.sdm.domain.AutomaticRetrySettings.DELAYS)
-        require(value.connections in listOf(8, 16, 24, 32))
-        require(value.simultaneous in 1..10)
-        require(value.theme in listOf("dark", "light"))
-        require(value.keepActiveDuration in listOf("downloading", "queue"))
-        require(value.speedLimitMbps.isFinite() && value.speedLimitMbps in 1f..30f)
-        require(value.dailyResumeMinute in 0..1439 && value.dailyPauseMinute in 0..1439)
-        require(value.dailyResumeMinute != value.dailyPauseMinute)
+        value.validate()
         preferences.edit()
             .putInt("retry_count", value.retryCount)
             .putInt("retry_delay_seconds", value.retryDelaySeconds)

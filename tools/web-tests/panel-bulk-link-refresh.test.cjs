@@ -9,11 +9,11 @@ function setup(){
  vm.runInContext("state.bulkLink={review:{candidates:[{index:0,preserve:{a:true,b:false}},{index:1,preserve:{a:false,b:true}}]},targets:new Map(),restarts:new Set()}",context);
  return context;
 }
-test('bulk refresh refuses duplicate targets and unconfirmed data restart',()=>{
+test('bulk refresh forwards exact choices for phone validation without guessing consent',()=>{
  const c=setup();vm.runInContext("state.bulkLink.targets.set(0,'a');state.bulkLink.targets.set(1,'a')",c);
- assert.throws(()=>vm.runInContext('bulkLinkMappings()',c),/only once/);
+ assert.equal(vm.runInContext('bulkLinkMappings().length',c),2);
  vm.runInContext("state.bulkLink.targets.delete(1);state.bulkLink.targets.set(0,'b')",c);
- assert.throws(()=>vm.runInContext('bulkLinkMappings()',c),/Confirm restart/);
+ assert.equal(vm.runInContext('bulkLinkMappings()[0].restartConfirmed',c),false);
  vm.runInContext('state.bulkLink.restarts.add(0)',c);
  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(bulkLinkMappings())',c)),[{index:0,id:'b',restartConfirmed:true}]);
 });

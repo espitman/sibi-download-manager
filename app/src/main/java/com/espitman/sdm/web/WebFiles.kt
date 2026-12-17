@@ -1,6 +1,7 @@
 package com.espitman.sdm.web
 
 import android.content.Context
+import com.espitman.sdm.ui.*
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
@@ -38,12 +39,9 @@ internal class WebFiles(private val context: Context) {
         ?.let { com.espitman.sdm.storage.CompletedFileIdentity(it.download.id,it.location,it.mime,it.name.substringAfterLast('/')) }
     fun canAccess(download: Download, index: String): Boolean = entries(download)
         .firstOrNull { (it.index?.toString() ?: "main") == index }?.let { readable(it.location) } == true
-    fun list(records: List<Download>): JSONObject {
+    fun list(records: List<Download>, query: String = ""): JSONObject {
         val capacity = com.espitman.sdm.data.AppRepositories.storageCapacity(context).queryActive()
-        return JSONObject().put("storage", JSONObject().put("total", capacity.totalBytes ?: JSONObject.NULL)
-            .put("available", capacity.availableBytes ?: JSONObject.NULL).put("used", capacity.usedBytes ?: JSONObject.NULL))
-            .put("location", com.espitman.sdm.data.AppRepositories.saveLocation(context).current().displayLabel)
-            .put("files", JSONArray(records.flatMap(::entries).map { entry ->
+        val files = records.flatMap(::entries).map { entry ->
                 JSONObject().put("id", entry.download.id).put("index", entry.index ?: "main")
                     .put("name", entry.name).put("folder", if (entry.download.isTorrent) entry.download.fileName else JSONObject.NULL)
                     .put("size", entry.size).put("mime", entry.mime).put("preview", canPreview(entry.mime))
@@ -51,7 +49,35 @@ internal class WebFiles(private val context: Context) {
                     .put("modifiedAt", modifiedAt(entry.location) ?: JSONObject.NULL)
                     .put("completedAt", entry.download.completedAtEpochMillis ?: entry.download.updatedAtEpochMillis).put("available", readable(entry.location))
                     .put("renameAllowed", !entry.download.isTorrent).put("torrent", entry.download.isTorrent)
-            }))
+        }
+        val folders = files.filter { it.getBoolean("torrent") }.groupBy { it.getString("id") }.map { (id, children) ->
+            val first = children.first()
+            JSONObject().put("id", id).put("index", "folder").put("folderEntry", true)
+                .put("name", first.getString("folder")).put("folder", first.getString("folder"))
+                .put("size", children.sumOf { it.getLong("size") }).put("mime", "Folder")
+                .put("available", children.any { it.getBoolean("available") })
+                .put("completedAt", first.getLong("completedAt"))
+                .put("modifiedAt", children.maxOf { it.optLong("modifiedAt", 0) }.takeIf { it > 0 } ?: JSONObject.NULL)
+        }
+        val all = files + folders
+        val entries = all.map { row ->
+            val folder = row.optBoolean("folderEntry")
+            row.put("parent", if (row.optBoolean("torrent")) row.getString("id") else JSONObject.NULL)
+            row.put("canManage", folder || row.optBoolean("renameAllowed"))
+            row.put("filters", JSONArray(listOf("All", row.optString("category", "Other"))))
+            FileListItem(row.getString("id") + ":" + row.getString("index"), row.getString("name"), null, row.getLong("completedAt"),
+                row.getLong("size"), folder)
+        }
+        val positions = entries.mapIndexed { index, item -> item.key to index }.toMap()
+        val matches = entries.filter { com.espitman.sdm.ui.matchesFileName(it.name, query) }
+        val orders = JSONObject()
+        for (sort in listOf("newest", "oldest", "name", "size")) {
+            orders.put(sort, JSONArray(fileListOrder(matches, sort).map { positions.getValue(it.key) }))
+        }
+        return JSONObject().put("storage", JSONObject().put("total", capacity.totalBytes ?: JSONObject.NULL)
+            .put("available", capacity.availableBytes ?: JSONObject.NULL).put("used", capacity.usedBytes ?: JSONObject.NULL))
+            .put("location", com.espitman.sdm.data.AppRepositories.saveLocation(context).current().displayLabel)
+            .put("files", JSONArray(files)).put("folders", JSONArray(folders)).put("orders", orders)
     }
     fun stream(download: Download, index: String, preview: Boolean, range: String?, browser: WebAccess.Browser): LanHttpServer.Response {
         val entry = entries(download).firstOrNull { (it.index?.toString() ?: "main") == index }

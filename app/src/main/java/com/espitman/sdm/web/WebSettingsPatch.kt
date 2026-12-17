@@ -1,7 +1,7 @@
 package com.espitman.sdm.web
 
 import com.espitman.sdm.data.settings.SdmSettings
-import com.espitman.sdm.domain.AutomaticRetrySettings
+import com.espitman.sdm.data.settings.validate
 import org.json.JSONObject
 
 /** Validate the whole patch before writing any phone preference. */
@@ -46,13 +46,7 @@ internal object WebSettingsPatch {
             dailyResumeMinute = integer("dailyResumeMinute", current.dailyResumeMinute),
             dailyPauseMinute = integer("dailyPauseMinute", current.dailyPauseMinute),
         )
-        require(result.connections in listOf(8, 16, 24, 32)) { "Connections must be 8, 16, 24, or 32" }
-        require(result.simultaneous in 1..10) { "Simultaneous downloads must be between 1 and 10" }
-        require(result.retryCount in 0..10) { "Retry count must be between 0 and 10" }
-        require(result.retryDelaySeconds in AutomaticRetrySettings.DELAYS) { "Choose a retry delay up to 3 minutes" }
-        require(result.speedLimitMbps.isFinite() && result.speedLimitMbps in 1f..30f) { "Speed limit must be between 1 and 30 MB/s" }
-        require(result.theme in listOf("dark", "light")) { "Invalid theme" }
-        require(result.dailyResumeMinute in 0..1439 && result.dailyPauseMinute in 0..1439 && result.dailyResumeMinute != result.dailyPauseMinute) { "Choose different valid resume and pause times" }
+        result.validate()
         return result
     }
 }

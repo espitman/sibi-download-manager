@@ -283,9 +283,7 @@ internal fun InteractiveDownloadsScreen(
     val copyPercentages by com.espitman.sdm.storage.CopyProgress.percentages.collectAsState()
     val torrentStats by com.espitman.sdm.torrent.TorrentRuntime.telemetry.collectAsState()
     val downloads = orderDownloadCards(visibleDownloadCards(
-        (if (uiState.category == DownloadCategory.Queued)
-            records.sortedWith(com.espitman.sdm.domain.DownloadQueueOrder.comparator)
-        else records).map { record ->
+        orderedDownloads(records, uiState.category).map { record ->
             mapDownloadToCard(
                 record,
                 nowEpochMillis,
@@ -506,7 +504,7 @@ internal fun InteractiveDownloadsScreen(
                 },
                 onPause = {
                     dispatchTransferCardAction(
-                        action = if(retrySettings.dueAt(selectedRecord) != null) TransferCardAction.Pause else transferCardAction(selectedRecord.state),
+                        action = availableTransferAction(selectedRecord, retrySettings, nowEpochMillis, torrentStats[selectedRecord.id]?.seeding == true),
                         start = {
                             if (selectedRecord.schedule?.isOpen(System.currentTimeMillis()) == false) {
                                 onToast("Waiting for scheduled time")
@@ -813,7 +811,7 @@ internal fun InteractiveDownloadsScreen(
                                 refreshIds = setOf(record.id)
                                 return@DownloadCard
                             }
-                            val action = record?.let { if(retrySettings.dueAt(it) != null) TransferCardAction.Pause else transferCardAction(it.state) }
+                            val action = record?.let { availableTransferAction(it, retrySettings, nowEpochMillis, torrentStats[it.id]?.seeding == true) }
                             if (action == null || action == TransferCardAction.None) {
                                 Unit
                             } else {

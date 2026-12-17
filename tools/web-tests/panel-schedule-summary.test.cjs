@@ -2,14 +2,29 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
-test('schedule preview follows edited time and phone policy without applying a command',()=>{
+test('schedule preview follows edited time and phone policy without applying a command',async()=>{
  const fields={'#schedule-summary':{innerHTML:''},'#schedule-date':{value:'2026-10-07'},'#schedule-hour':{value:'22'},'#schedule-minute':{value:'5'},'#daily-start':{value:'01:00'},'#daily-end':{value:'07:00'}};
  let kind='ONCE';
  const context=vm.createContext({AbortSignal,document:{querySelector:s=>s.includes('schedule-kind')?{value:kind}:fields[s],addEventListener(){}},localStorage:{getItem:()=>null},navigator:{},crypto:require('node:crypto').webcrypto,setTimeout,clearTimeout,setInterval(){}});
  vm.runInContext(fs.readFileSync('app/src/main/assets/web/panel.js','utf8').split('(async()=>{try{const info=await api')[0],context);
- vm.runInContext("state.snapshot={device:'QA phone',settings:{wifiOnly:true}};updateScheduleSummary()",context);
- assert.match(fields['#schedule-summary'].innerHTML,/2026-10-07 at 22:05/);assert.match(fields['#schedule-summary'].innerHTML,/Wi-Fi only/);
- fields['#schedule-hour'].value='24';vm.runInContext('updateScheduleSummary()',context);assert.match(fields['#schedule-summary'].innerHTML,/Choose a valid date and time/);
- kind='DAILY';vm.runInContext('updateScheduleSummary()',context);assert.match(fields['#schedule-summary'].innerHTML,/01:00–07:00/);
- kind='NONE';vm.runInContext('state.snapshot.settings.wifiOnly=false;updateScheduleSummary()',context);assert.match(fields['#schedule-summary'].innerHTML,/normal download queue/);assert.match(fields['#schedule-summary'].innerHTML,/Phone network policy applies/);
+ const calls=[];
+ context.preview=async(path,body)=>{calls.push(path);return {summary:body.schedule?.kind||'Any time'}};
+ await vm.runInContext("api=preview;state.snapshot={device:'QA phone',zone:'Asia/Tehran',networkPolicy:'Wi-Fi only'};updateScheduleSummary()",context);
+ assert.match(fields['#schedule-summary'].innerHTML,/ONCE/);
+ assert.match(fields['#schedule-summary'].innerHTML,/Wi-Fi only/);
+ kind='DAILY';await vm.runInContext('updateScheduleSummary()',context);
+ assert.match(fields['#schedule-summary'].innerHTML,/DAILY/);
+ kind='NONE';await vm.runInContext('updateScheduleSummary()',context);
+ assert.match(fields['#schedule-summary'].innerHTML,/Any time/);
+ assert.deepEqual(calls,['schedule/preview','schedule/preview','schedule/preview']);
+});
+test('a late schedule preview cannot replace the last phone response',async()=>{
+ const output={innerHTML:''};const pending=[];
+ const c=vm.createContext({document:{querySelector:s=>s==='#schedule-summary'?output:{value:'NONE'},addEventListener(){}},localStorage:{getItem:()=>null},setInterval(){},setTimeout,clearTimeout,AbortSignal});
+ vm.runInContext(fs.readFileSync('app/src/main/assets/web/panel.js','utf8').split('(async()=>{try{const info=await api')[0],c);
+ c.preview=()=>new Promise(resolve=>pending.push(resolve));
+ const first=vm.runInContext('api=preview;state.snapshot={};updateScheduleSummary()',c);
+ const last=vm.runInContext('updateScheduleSummary()',c);
+ pending[1]({summary:'new'});await last;pending[0]({summary:'old'});await first;
+ assert.match(output.innerHTML,/new/);assert.doesNotMatch(output.innerHTML,/old/);
 });

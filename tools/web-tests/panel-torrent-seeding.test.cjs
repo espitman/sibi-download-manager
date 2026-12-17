@@ -7,7 +7,7 @@ function render(seeding){
  const app={innerHTML:''};
  const c=vm.createContext({AbortSignal,document:{querySelector:()=>app,querySelectorAll:()=>[],addEventListener(){}},localStorage:{getItem:()=>null},navigator:{},setTimeout,clearTimeout,setInterval(){}});
  vm.runInContext(source,c);
- c.fixture={id:'completed',name:'fixture',state:'COMPLETED',seeding,speed:0,uploadRate:10000,peers:1,seeds:0,downloaded:100,total:100,ratio:1,uploaded:100};
+ c.fixture={id:'completed',name:'fixture',state:'COMPLETED',seeding,command:seeding?'pause':null,commandLabel:seeding?'Stop seeding':'Resume',speed:0,uploadRate:10000,peers:1,seeds:0,downloaded:100,total:100,ratio:1,uploaded:100};
  vm.runInContext(`shell=(_title,content)=>content;renderTorrentDetails(fixture)`,c);
  return app.innerHTML;
 }
@@ -22,8 +22,8 @@ function renderList(seeding,offline=false){
  const app={innerHTML:'',querySelectorAll:()=>[]};
  const c=vm.createContext({AbortSignal,document:{querySelector:()=>app,querySelectorAll:()=>[],addEventListener(){}},localStorage:{getItem:()=>null},navigator:{},setTimeout,clearTimeout,setInterval(){}});
  vm.runInContext(source,c);
- c.fixture={id:'seed-fixture',name:'fixture',torrent:true,state:'COMPLETED',seeding,speed:0,peers:1,seeds:0,downloaded:100,total:100,priority:0,order:0};
- vm.runInContext(`state.snapshot={time:0,downloads:[fixture]};state.offline=${offline};renderDownloads()`,c);
+ c.fixture={id:'seed-fixture',name:'fixture',torrent:true,state:'COMPLETED',seeding,command:seeding?'pause':null,commandLabel:seeding?'Stop seeding':'Resume',speed:0,peers:1,seeds:0,downloaded:100,total:100,priority:0,order:0};
+ vm.runInContext(`state.snapshot={time:0,downloads:[fixture],tabs:[{key:'all',ids:[fixture.id],label:'All',count:1}]};state.offline=${offline};renderDownloads()`,c);
  return app.innerHTML.match(/<div class="row-actions">(.*?)<\/div>/s)[1];
 }
 test('completed seeding torrent can be stopped from the Downloads table',()=>{

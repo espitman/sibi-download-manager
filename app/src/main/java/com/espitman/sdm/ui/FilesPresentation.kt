@@ -116,31 +116,24 @@ internal fun mapCompletedFile(
     )
 }
 
+internal fun matchesFileName(name: String, query: String) = name.contains(query.trim(), ignoreCase = true)
+
 internal fun filterAndSortFiles(
     files: List<FileRowModel>,
     filter: FileTypeFilter,
     query: String,
     sort: FileSortOption,
 ): List<FileRowModel> {
-    val needle = query.trim()
-    val filtered = files.filter { row ->
-        matchesFileFilter(row, filter) && row.name.contains(needle, ignoreCase = true)
-    }
-    return filtered.sortedWith(fileSortComparator(sort))
+    val rows = files.associateBy { it.id }
+    val entries = files.filter { matchesFileFilter(it, filter) && matchesFileName(it.name, query) }
+        .map { FileListItem(it.id, it.name, it.category, it.completedAtEpochMillis, it.sizeBytes) }
+    return fileListOrder(entries, if (sort == FileSortOption.NewestFirst) "newest" else "oldest")
+        .map { rows.getValue(it.key) }
 }
 
 internal fun matchesFileFilter(row: FileRowModel, filter: FileTypeFilter): Boolean {
     if (filter == FileTypeFilter.All) return true
     return row.category == filter
-}
-
-internal fun fileSortComparator(sort: FileSortOption): Comparator<FileRowModel> {
-    val completed = compareBy<FileRowModel> { it.completedAtEpochMillis }
-    val tieBreak = compareBy<FileRowModel> { it.id }
-    return when (sort) {
-        FileSortOption.NewestFirst -> completed.reversed().then(tieBreak)
-        FileSortOption.OldestFirst -> completed.then(tieBreak)
-    }
 }
 
 internal fun fileBadge(fileName: String): String =
@@ -289,3 +282,20 @@ private val DOCUMENT_EXTENSIONS = setOf(
     "pdf", "txt", "md", "rtf", "doc", "docx", "odt", "xls", "xlsx", "ods", "csv", "ppt", "pptx",
     "odp", "epub", "html", "htm", "xml", "json", "tex", "log", "rst", "adoc",
 )
+
+/** Order and filter file entries on the phone, including individual torrent members. */
+internal data class FileListItem(
+    val key: String, val name: String, val category: FileTypeFilter?, val date: Long,
+    val size: Long, val folder: Boolean = false,
+)
+
+internal fun fileListOrder(items: List<FileListItem>, sort: String): List<FileListItem> {
+    val comparator = when (sort) {
+        "newest" -> compareByDescending<FileListItem> { it.date }
+        "oldest" -> compareBy<FileListItem> { it.date }
+        "name" -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+        "size" -> compareByDescending<FileListItem> { it.size }
+        else -> throw IllegalArgumentException("Invalid file sort")
+    }
+    return items.sortedWith(compareByDescending<FileListItem> { it.folder }.then(comparator).thenBy { it.key })
+}

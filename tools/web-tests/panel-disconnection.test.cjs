@@ -54,7 +54,7 @@ test('reconnect uses fresh phone rates and ETA while keeping a focused draft for
  assert.equal(x.speedMetric.textContent,'123 KB/s');
  await vm.runInContext('refresh()',x.context);
  assert.equal(x.speedMetric.textContent,'—');assert.equal(x.etaMetric.textContent,'—');
- x.context.fetch=async()=>({ok:true,status:200,json:async()=>({time:2000,device:'Fixture',downloads:[{id:'fixture',state:'DOWNLOADING',downloaded:200000,total:1000000,speed:200000}],settings:{}})});
+ x.context.fetch=async()=>({ok:true,status:200,json:async()=>({time:2000,device:'Fixture',downloads:[{id:'fixture',state:'DOWNLOADING',downloaded:200000,total:1000000,speed:200000,eta:'00:04'}],settings:{}})});
  await vm.runInContext('refresh()',x.context);
  assert.equal(x.speedMetric.textContent,'200 KB/s');assert.equal(x.etaMetric.textContent,'00:04');
  assert.equal(x.renders,0);assert.equal(vm.runInContext('state.settingsDraft.retryCount',x.context),7);
