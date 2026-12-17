@@ -17,9 +17,12 @@ internal object WebHttpReview {
     suspend fun inspect(links: List<String>, retriever: DownloadMetadataRetriever): JSONObject = coroutineScope {
         require(links.size in 1..100 && links.all { it.length in 1..8192 }) { "Add between 1 and 100 valid-length links" }
         val slots = Semaphore(4)
-        val results = links.mapIndexed { index, url -> async {
+        val entries = com.espitman.sdm.domain.classifyDownloadLinks(links)
+        val results = entries.mapIndexed { index, entry -> async {
             slots.withPermit {
                 val row = JSONObject().put("line", index + 1)
+                if (entry.duplicate) return@withPermit row.put("duplicate", true)
+                val url = entry.url ?: return@withPermit row.put("ready", false).put("error", "Invalid download URL")
                 try {
                     when (val result = retriever.retrieve(url)) {
                         is DownloadMetadataResult.Success -> row.put("ready", true)
@@ -35,5 +38,8 @@ internal object WebHttpReview {
             }
         } }.awaitAll()
         JSONObject().put("results", JSONArray(results))
+            .put("unique", entries.count { it.url != null && !it.duplicate })
+            .put("duplicates", entries.count { it.duplicate })
+            .put("invalid", entries.count { it.url == null })
     }
 }

@@ -316,7 +316,13 @@ class WebAppBridge(context: Context) {
                 }
                 val results = JSONArray()
                 // Each link has its own result: one failed probe does not discard other links.
-                for (url in urls) {
+                for (entry in com.espitman.sdm.domain.classifyDownloadLinks(urls)) {
+                    val url = entry.url
+                    if (entry.duplicate || url == null) {
+                        results.put(if (entry.duplicate) JSONObject().put("duplicate", true)
+                            else JSONObject().put("error", "Invalid download URL"))
+                        continue
+                    }
                     when (val result = AppRepositories.submissionCoordinator(context).submit(url, body.optBoolean("startNow", true),
                         deferUntilResumed = !body.optBoolean("startNow", true),
                         destinationAllocatorOverride = destination, schedule = schedule, speedLimitBytesPerSecond = limit)) {
@@ -325,7 +331,15 @@ class WebAppBridge(context: Context) {
                         is com.espitman.sdm.download.SubmissionResult.Failure -> results.put(JSONObject().put("error", result.message))
                     }
                 }
-                WebRouter.json(value = JSONObject().put("results", results))
+                val retryLines = JSONArray()
+                var added = 0
+                for (index in 0 until results.length()) {
+                    val row = results.getJSONObject(index)
+                    if (row.optBoolean("accepted")) added++
+                    else if (!row.optBoolean("duplicate")) retryLines.put(index)
+                }
+                WebRouter.json(value = JSONObject().put("results", results)
+                    .put("added", added).put("retryLines", retryLines))
             }
             request.method == "POST" && request.path == "/api/backup/export" -> {
                 val body = WebRouter.body(request)

@@ -259,7 +259,10 @@ internal fun AddDownloadSheet(
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(fileName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    Text(fileType, color = SdmMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+                                    val summary = if (parsedLinks.duplicates > 0 || parsedLinks.invalidLines.isNotEmpty()) {
+                                        "${parsedLinks.urls.size} unique · ${parsedLinks.duplicates} duplicate${if (parsedLinks.duplicates == 1) "" else "s"} · ${parsedLinks.invalidLines.size} invalid"
+                                    } else fileType
+                                    Text(summary, color = SdmMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
                                 }
                             }
                         }
@@ -309,7 +312,11 @@ internal fun AddDownloadSheet(
 internal fun initialDownloadUrl(explicitUrl: String, clipboardText: String?): String {
     if (explicitUrl.isNotBlank()) return explicitUrl
     val links = parseDownloadLinks(clipboardText.orEmpty())
-    return if (links.invalidLines.isEmpty()) links.urls.joinToString("\n") else ""
+    return when {
+        links.invalidLines.isNotEmpty() -> ""
+        links.duplicates > 0 -> clipboardText.orEmpty().trim()
+        else -> links.urls.joinToString("\n")
+    }
 }
 
 @Composable

@@ -1,32 +1,23 @@
 package com.espitman.sdm.ui
 
-import com.espitman.sdm.domain.DownloadUrl
-import com.espitman.sdm.domain.DownloadUrlResult
+import com.espitman.sdm.domain.classifyDownloadLinks
 import com.espitman.sdm.download.SubmissionResult
 
 internal data class ParsedDownloadLinks(
     val urls: List<String>,
     val invalidLines: List<String>,
+    val duplicates: Int = 0,
 )
 
-/** One pasted line is one download, including when the line is a Markdown link. */
-internal fun parseDownloadLinks(raw: String): ParsedDownloadLinks {
-    val urls = mutableListOf<String>()
-    val invalid = mutableListOf<String>()
-    raw.lineSequence().map(String::trim).filter(String::isNotEmpty).forEach { line ->
-        val markdownTarget = if (line.startsWith('[') && line.endsWith(')')) {
-            val divider = line.lastIndexOf("](")
-            if (divider > 0) line.substring(divider + 2, line.length - 1) else line
-        } else line
-        val candidate = markdownTarget.removeSurrounding("<", ">")
-            .replace("\\&", "&")
-            .replace("\\_", "_")
-        when (val result = DownloadUrl.validate(candidate)) {
-            is DownloadUrlResult.Valid -> urls += result.url
-            is DownloadUrlResult.Invalid -> invalid += line
-        }
-    }
-    return ParsedDownloadLinks(urls, invalid)
+/** Keep the first occurrence of each valid URL in input order. */
+internal fun parseDownloadLinks(raw: String, keepDuplicates: Boolean = false): ParsedDownloadLinks {
+    val lines = raw.lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
+    val entries = classifyDownloadLinks(lines)
+    return ParsedDownloadLinks(
+        urls = entries.filterNot { it.duplicate && !keepDuplicates }.mapNotNull { it.url },
+        invalidLines = lines.filterIndexed { index, _ -> entries[index].url == null },
+        duplicates = entries.count { it.duplicate },
+    )
 }
 
 internal data class BatchSubmissionOutcome(

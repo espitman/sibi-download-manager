@@ -117,7 +117,7 @@ internal fun RefreshDownloadLinksSheet(downloads: List<Download>, onDismiss: () 
                 busy = true; error = null
                 scope.launch {
                     try {
-                        val parsed = parseDownloadLinks(text)
+                        val parsed = parseDownloadLinks(text, keepDuplicates = true)
                         require(parsed.invalidLines.isEmpty() && parsed.urls.isNotEmpty()) { "Enter valid HTTP/HTTPS links, one per line." }
                         require(!single || parsed.urls.size == 1) { "Enter one link for this download." }
                         for (selected in downloads) {

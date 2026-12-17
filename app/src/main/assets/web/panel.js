@@ -508,7 +508,10 @@ async function reviewLinks() {
   try {
     const result=await api('downloads/review',{links});
     if(!input.isConnected||input.value!==text||!output.isConnected||!$('#modal').open)return;
-    output.innerHTML=result.results.map(row=>`<div class="http-review-row ${row.ready?'':'error'}"><span>${icon(row.ready?'check':'close')}</span><span>${row.ready?escapeText(row.name):`Line ${row.line}: ${escapeText(row.error)}`}</span><span>${row.ready?size(row.size):'Unavailable'}</span></div>`).join('');
+    const summary=result.duplicates||result.invalid
+      ? `<p class="muted">${result.unique} unique · ${result.duplicates} duplicate${result.duplicates===1?'':'s'} · ${result.invalid} invalid</p>`
+      : '';
+    output.innerHTML=summary+result.results.filter(row=>!row.duplicate).map(row=>`<div class="http-review-row ${row.ready?'':'error'}"><span>${icon(row.ready?'check':'close')}</span><span>${row.ready?escapeText(row.name):`Line ${row.line}: ${escapeText(row.error)}`}</span><span>${row.ready?size(row.size):'Unavailable'}</span></div>`).join('');
   } catch(error){if(output.isConnected&&input.value===text&&$('#modal').open)output.textContent=error.message;}
   finally{state.reviewingLinks=false;if(state.reviewAgain){state.reviewAgain=false;scheduleLinkReview();}}
 }
@@ -1030,14 +1033,15 @@ async function act(action,control=null) {
     options.forEach(option=>option.disabled=true);
     try {
       const result=await api('downloads/add',body,{commandKey:state.httpSubmission.key});
-      if(!Array.isArray(result.results)||result.results.length!==links.length)throw new Error('Incomplete response. Retry to retrieve the submission result.');
+      if(!Array.isArray(result.results)||result.results.length!==links.length||!Array.isArray(result.retryLines)||!Number.isInteger(result.added))throw new Error('Incomplete response. Retry to retrieve the submission result.');
       state.httpSubmission=null;
-      // Remove only confirmed successes; retain failures in their original order for correction.
-      input.value=links.filter((_,index)=>result.results[index].accepted!==true).join('\n');
-      output.textContent=result.results.map((r,index)=>r.accepted===true?`Added ${r.name}`:`Line ${index+1}: ${r.error||'Could not add this link'}`).join('\n');
+      // Keep one editable copy of each failure, even when its URL was repeated.
+      input.value=result.retryLines.map(index=>links[index]).join('\n');
+      output.textContent=result.results.map((r,index)=>r.duplicate?`Line ${index+1}: Duplicate skipped`:r.accepted===true?`Added ${r.name}`:`Line ${index+1}: ${r.error||'Could not add this link'}`).join('\n');
       if(!input.value.trim() && input.isConnected && $('#links')===input) {
         $('#modal').close();
-        toast(`Added ${links.length} download${links.length===1?'':'s'}`);
+        const added=result.added;
+        toast(`Added ${added} download${added===1?'':'s'}`);
       }
       await refresh();
     } catch(error) {

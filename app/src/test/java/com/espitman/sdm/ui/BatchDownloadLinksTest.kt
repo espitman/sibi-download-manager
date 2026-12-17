@@ -7,6 +7,28 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BatchDownloadLinksTest {
+    @Test fun fiveLinesSubmitOnlyFirstOccurrencesWithExactSignatures() = runBlocking {
+        val first = "https://example.com/z?sig=a_b%2B+%3D&x=1&x=2"
+        val second = "https://example.com/a"
+        val input = "$first\r\n $first \n$second\n[copy](<$first>)\ninvalid"
+        val parsed = parseDownloadLinks(input)
+        assertEquals(ParsedDownloadLinks(listOf(first, second), listOf("invalid"), 2), parsed)
+        val sent = mutableListOf<String>()
+        submitDownloadLinks(parsed.urls) {
+            sent += it
+            SubmissionResult.Failure("offline")
+        }
+        assertEquals(listOf(first, second), sent)
+    }
+
+    @Test fun distinctSignaturesAndQueryOrderAreNeverMerged() {
+        val base = "https://example.com/file?"
+        val urls = listOf("sig=A&b=2", "sig=a&b=2", "b=2&sig=A", "sig=%41&b=2").map { base + it }
+        assertEquals(urls, parseDownloadLinks(urls.joinToString("\n")).urls)
+        val draft = urls.first() + "\n" + urls.first()
+        assertEquals(1, parseDownloadLinks(initialDownloadUrl("", draft)).duplicates)
+    }
+
     @Test
     fun reportsProgressAndCancellationDoesNotSubmitRemainingLinks() = runBlocking {
         val progress = mutableListOf<Pair<Int, Int>>()
@@ -52,11 +74,13 @@ class BatchDownloadLinksTest {
     }
 
     @Test
-    fun invalidLineDoesNotDiscardValidLinesOrDuplicateEntries() {
+    fun invalidLineIsRetainedAndValidDuplicatesAreCounted() {
         val url = "http://example.com/episode.mkv"
         val result = parseDownloadLinks("$url\nnot a URL\n$url")
 
-        assertEquals(listOf(url, url), result.urls)
+        assertEquals(listOf(url), result.urls)
+        assertEquals(1, result.duplicates)
+        assertEquals(listOf(url, url), parseDownloadLinks("$url\n$url", keepDuplicates = true).urls)
         assertEquals(listOf("not a URL"), result.invalidLines)
     }
 
