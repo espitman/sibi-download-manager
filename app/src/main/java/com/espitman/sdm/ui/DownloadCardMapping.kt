@@ -2,11 +2,13 @@ package com.espitman.sdm.ui
 
 import com.espitman.sdm.domain.Download
 import com.espitman.sdm.domain.DownloadState
+import com.espitman.sdm.download.DownloadQueuePolicy
 import java.util.Locale
 
 internal enum class DownloadCategory(val label: String) {
     All("All"),
     Queued("Queue"),
+    Active("Active"),
     Completed("Completed"),
 }
 
@@ -25,6 +27,7 @@ internal data class DownloadCardModel(
     val category: DownloadCategory,
     val showPlayAction: Boolean,
     val isQueued: Boolean,
+    val readyToStart: Boolean,
     val speedLimitBytesPerSecond: Long? = null,
 )
 
@@ -33,10 +36,12 @@ internal fun mapDownloadToCard(
     nowEpochMillis: Long,
     recentBytesPerSecond: Long = 0L,
     retrySettings: com.espitman.sdm.domain.AutomaticRetrySettings? = null,
+    copyPercent: Int? = null,
 ): DownloadCardModel {
     val retryAt = retrySettings?.dueAt(download)
     val metrics = calculateDownloadProgressMetrics(download, nowEpochMillis, recentBytesPerSecond)
     val category = when (download.state) {
+        DownloadState.CONNECTING, DownloadState.DOWNLOADING -> DownloadCategory.Active
         DownloadState.COMPLETED -> DownloadCategory.Completed
         else -> DownloadCategory.Queued
     }
@@ -55,10 +60,19 @@ internal fun mapDownloadToCard(
             trailing = "Calculating…"
         }
         DownloadState.DOWNLOADING -> {
-            metadataValue = formatCardSpeed(metrics.bytesPerSecond)
-                .takeUnless { it == "—" }
-                ?: "Calculating…"
-            trailing = formatClockEta(metrics.etaSeconds)
+            val receivedAll = download.downloadedBytes > 0 && download.downloadedBytes == download.totalBytes
+            if (copyPercent != null) {
+                metadataValue = "Download received"
+                trailing = "Copying · $copyPercent%"
+            } else if (receivedAll && !download.isTorrent && !download.destinationTreeUri.isNullOrBlank()) {
+                metadataValue = "Download received"
+                trailing = "Finalizing file…"
+            } else {
+                metadataValue = formatCardSpeed(metrics.bytesPerSecond)
+                    .takeUnless { it == "—" }
+                    ?: "Calculating…"
+                trailing = formatClockEta(metrics.etaSeconds)
+            }
         }
         DownloadState.PAUSED -> {
             metadataValue = if (download.pauseCause == com.espitman.sdm.domain.DownloadPauseCause.SCHEDULE) "Scheduled" else "Paused"
@@ -99,6 +113,7 @@ internal fun mapDownloadToCard(
             DownloadState.CANCELLED,
         ),
         isQueued = download.state == DownloadState.QUEUED,
+        readyToStart = DownloadQueuePolicy.readyToStart(download, nowEpochMillis),
         speedLimitBytesPerSecond = download.speedLimitBytesPerSecond,
     )
 }
@@ -107,8 +122,11 @@ internal fun filterDownloadCards(
     cards: List<DownloadCardModel>,
     category: DownloadCategory,
     query: String,
-): List<DownloadCardModel> = cards.filter { card ->
-    matchesDownloadCategory(card, category) && card.name.contains(query, ignoreCase = true)
+): List<DownloadCardModel> {
+    val matches = cards.filter { card ->
+        matchesDownloadCategory(card, category) && card.name.contains(query, ignoreCase = true)
+    }
+    return if (category == DownloadCategory.Queued) matches.sortedBy { it.readyToStart } else matches
 }
 
 internal fun orderDownloadCards(cards: List<DownloadCardModel>): List<DownloadCardModel> =
@@ -122,19 +140,22 @@ internal fun canReorderDownloadCard(
     selectionMode: Boolean,
     reorderMode: Boolean,
 ): Boolean = reorderMode && !selectionMode && query.isBlank() &&
-    category != DownloadCategory.Completed && card.category == DownloadCategory.Queued
+    card.category == DownloadCategory.Queued && matchesDownloadCategory(card, category)
 
 internal fun matchesDownloadCategory(
     card: DownloadCardModel,
     category: DownloadCategory,
-): Boolean = category == DownloadCategory.All || card.category == category
+): Boolean = when (category) {
+    DownloadCategory.All -> true
+    DownloadCategory.Queued -> card.category == DownloadCategory.Active || card.readyToStart
+    else -> card.category == category
+}
 
 internal fun downloadTabCounts(cards: List<DownloadCardModel>): Map<DownloadCategory, Int> {
-    val statusCounts = cards.groupingBy { it.category }.eachCount()
     return buildMap {
         put(DownloadCategory.All, cards.size)
         downloadStatusCategories.forEach { category ->
-            put(category, statusCounts[category] ?: 0)
+            put(category, cards.count { matchesDownloadCategory(it, category) })
         }
     }
 }
@@ -151,7 +172,8 @@ internal fun emptyDownloadsTitle(category: DownloadCategory): String = when (cat
 internal fun emptyDownloadsDescription(category: DownloadCategory): String =
     when (category) {
         DownloadCategory.All -> "Downloads you add will appear here."
-        DownloadCategory.Queued -> "Downloads waiting, paused, or in progress will appear here."
+        DownloadCategory.Queued -> "Running downloads and those waiting for a slot will appear here."
+        DownloadCategory.Active -> "Downloads in progress will appear here."
         DownloadCategory.Completed -> "Finished files will appear here."
     }
 

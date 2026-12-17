@@ -459,6 +459,7 @@ class DownloadTransferService : Service() {
                         repository = repository,
                         pauseRequested = { session.isPauseRequested(command.downloadId) },
                         pauseCause = { session.pauseCause(command.downloadId) },
+                        allowFreshRestartOnResume = false,
                     )
                 }
                 return

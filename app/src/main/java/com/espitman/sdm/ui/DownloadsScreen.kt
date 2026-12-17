@@ -123,7 +123,7 @@ internal fun restoreDownloadsUiState(saved: List<*>): DownloadsUiState {
     val restored = DownloadsUiState()
     restored.category = (saved.getOrNull(0) as? String)
         ?.let { name -> DownloadCategory.entries.firstOrNull { it.name == name }
-            ?: if (name == "Downloading") DownloadCategory.Queued else null }
+            ?: if (name == "Downloading") DownloadCategory.Active else null }
         ?: DownloadCategory.All
     restored.searchOpen = saved.getOrNull(1) as? Boolean ?: false
     restored.query = saved.getOrNull(2) as? String ?: ""
@@ -236,14 +236,15 @@ internal fun InteractiveDownloadsScreen(
         records.filter { it.state == DownloadState.DOWNLOADING }.mapTo(HashSet()) { it.id }
     }
     val hasRetryWait = records.any { it.state == DownloadState.FAILED }
-    LaunchedEffect(hasActive, hasRetryWait) {
+    val hasScheduledQueue = records.any { it.state == DownloadState.QUEUED && it.schedule != null }
+    LaunchedEffect(hasActive, hasRetryWait, hasScheduledQueue) {
         while (true) {
             nowEpochMillis = System.currentTimeMillis()
             delay(
                 nextDownloadsStatusRefreshDelayMillis(
                     nowEpochMillis = nowEpochMillis,
                     zoneId = ZoneId.systemDefault(),
-                    hasActiveTransfers = hasActive || hasRetryWait,
+                    hasActiveTransfers = hasActive || hasRetryWait || hasScheduledQueue,
                 ),
             )
         }
@@ -279,14 +280,18 @@ internal fun InteractiveDownloadsScreen(
         .values.fold(0L, ::saturatingAdd)
     val retryPreferences by SettingsRepository.get(LocalContext.current).settings.collectAsState()
     val retrySettings = retryPreferences.automaticRetry()
+    val copyPercentages by com.espitman.sdm.storage.CopyProgress.percentages.collectAsState()
     val torrentStats by com.espitman.sdm.torrent.TorrentRuntime.telemetry.collectAsState()
     val downloads = orderDownloadCards(visibleDownloadCards(
-        records.map { record ->
+        (if (uiState.category == DownloadCategory.Queued)
+            records.sortedWith(com.espitman.sdm.domain.DownloadQueueOrder.comparator)
+        else records).map { record ->
             mapDownloadToCard(
                 record,
                 nowEpochMillis,
                 if (record.id in downloadingIds) displayedRates[record.id] ?: 0L else 0L,
                 retrySettings,
+                copyPercent = copyPercentages[record.id],
             ).let { card ->
                 val stats = torrentStats[record.id]
                 if (stats == null) card else card.copy(
@@ -1248,7 +1253,7 @@ internal fun DownloadTabs(
                 val active = selected == category
                 Box(
                     Modifier
-                        .weight(1f)
+                        .weight(if (category == DownloadCategory.Completed) 1.5f else 1f)
                         .height(40.dp)
                         .background(if (active) sdmColor(0xFF25251F, 0xFFF5EDD4) else Color.Transparent, RoundedCornerShape(10.dp))
                         .then(if (active) Modifier.border(1.dp, SdmGold.copy(alpha = .28f), RoundedCornerShape(10.dp)) else Modifier)

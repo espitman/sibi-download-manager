@@ -60,19 +60,46 @@ function shell(title, content) {
   const nav=['downloads','files','settings'].map(page=>`<button data-page="${page}" class="${state.page===page?'active':''}">${icon(page==='downloads'?'download':page==='files'?'folder':'settings')}${page[0].toUpperCase()+page.slice(1)}</button>`).join('');
   return `<aside class="sidebar">${logo}<nav aria-label="Main">${nav}</nav><div class="device-status">${icon('phone')}<div>${escapeText(state.device)}<p class="${state.offline?'danger':'green'}"><span class="dot ${state.offline?'offline':''}"></span>${state.offline?'Disconnected':'Connected'}</p></div></div></aside><main class="workspace ${title==='Download details'?'http-details-page':state.page+'-page'}"><header class="topbar">${['downloads','files'].includes(state.page)&&title!=='Download details'?`<div class="mobile-brand" aria-hidden="true">${logo}</div>`:''}${title==='Download details'?button('','back','back','plain details-mobile-back').replace('<button ','<button aria-label="Back to downloads" '):''}<div class="heading"><h1>${title}</h1><p>Downloads run on your phone</p></div><div class="device-chip">${icon('phone')}<div>${escapeText(state.device)}<small class="mobile-device-status ${state.offline?'danger':'green'}">${state.offline?'Disconnected':'Connected'}</small></div></div><label class="search">${icon('search')}<input id="search" type="search" placeholder="Search ${state.page==='files'?'files':'downloads'}…" aria-label="Search ${state.page==='files'?'files':'downloads'}" value="${escapeText(state.query)}"></label>${button('Add download','add','plus','primary')}</header>${state.offline?`<div class="banner connection-banner" role="status">${icon('warning')}<span>Connection lost. Downloads continue on your phone.<br><small>Last sync: ${new Date(state.snapshot?.time||Date.now()).toLocaleTimeString()}</small></span>${button('Retry','refresh')}</div>`:''}${content}</main><nav class="mobile-nav" aria-label="Main">${nav}</nav>`;
 }
-function rows() {return (state.snapshot?.downloads||[]).filter(row=>state.tab==='all'||state.tab==='queue'&&row.state!=='COMPLETED'||state.tab==='completed'&&row.state==='COMPLETED').filter(row=>row.name.toLowerCase().includes(state.query.toLowerCase())).sort((a,b)=>b.priority-a.priority||a.order-b.order||(a.createdAt||0)-(b.createdAt||0)||a.id.localeCompare(b.id));}
+function running(row) {
+  return row.state==='CONNECTING'||row.state==='DOWNLOADING';
+}
+function waitingForSlot(row) {
+  return row.state==='QUEUED' && (row.readyToStart ?? !row.schedule);
+}
+function matchesDownloadTab(row,tab) {
+  switch(tab) {
+    case 'all': return true;
+    case 'queue': return running(row)||waitingForSlot(row);
+    case 'active': return running(row);
+    case 'completed': return row.state==='COMPLETED';
+    default: return false;
+  }
+}
+function queueOrder(a,b) {
+  return b.priority-a.priority||a.order-b.order||(a.createdAt||0)-(b.createdAt||0)||a.id.localeCompare(b.id);
+}
+function rows() {
+  const query=state.query.toLowerCase();
+  return (state.snapshot?.downloads||[])
+    .filter(row=>matchesDownloadTab(row,state.tab)&&row.name.toLowerCase().includes(query))
+    .sort((a,b)=>{
+      if(state.tab==='queue') return Number(running(b))-Number(running(a))||queueOrder(a,b);
+      if(state.tab==='all') return Number(a.state==='COMPLETED')-Number(b.state==='COMPLETED');
+      return 0;
+    });
+}
 function renderDownloads() {
   const all=state.snapshot?.downloads||[];
-  const active=all.filter(row=>['CONNECTING','DOWNLOADING'].includes(row.state));
+  const active=all.filter(running);
   const stats=[[active.length,'active','play'],[liveSpeed(active.reduce((n,r)=>n+r.speed,0)),'total speed','speed'],[size(active.reduce((n,r)=>n+Math.max(0,(r.total||0)-r.downloaded),0)),'remaining','file'],[active.reduce((n,r)=>n+(r.torrent?r.peers:r.connections),0),'connections / peers','peers']].map(([value,label,glyph])=>`<div class="stat">${icon(glyph)}<div><strong>${value}</strong><small>${label}</small></div></div>`).join('');
-  const tabs=['all','queue','completed'].map(tab=>`<button data-tab="${tab}" class="${state.tab===tab?'active':''}">${tab[0].toUpperCase()+tab.slice(1)}<span class="count">${all.filter(r=>tab==='all'||(tab==='completed'?r.state==='COMPLETED':r.state!=='COMPLETED')).length}</span></button>`).join('');
-  const body=rows().map((row,index)=>`<tr class="${state.selected.has(row.id)?'selected':''}" aria-selected="${state.selected.has(row.id)}" data-row-state="${row.state}" data-seeding="${!!row.seeding}" data-id="${escapeText(row.id)}" draggable="${state.tab==='queue'&&!state.offline}"><td><input type="checkbox" data-select="${escapeText(row.id)}" aria-label="Select ${escapeText(row.name)}" ${state.selected.has(row.id)?'checked':''}></td><td><div class="download-identity">${state.tab==='queue'?`<span class="queue-grip" title="Drag to reorder" aria-hidden="true">${icon('grip')}</span><span class="queue-position" aria-label="Queue position ${index+1}">${index+1}</span>`:''}<div class="name-cell" data-details="${escapeText(row.id)}" tabindex="0" role="button">${icon(row.torrent?'link':'file')}<span>${escapeText(row.name)}</span></div></div></td><td><span class="download-status ${row.seeding||row.state==='DOWNLOADING'?'green':row.state==='FAILED'?'danger':'muted'}"><span class="status-dot" aria-hidden="true"></span>${row.seeding?'Seeding':row.retryAt!=null?`Retry in ${Math.max(0,Math.ceil((row.retryAt-state.snapshot.time)/1000))}s`:escapeText(row.state[0]+row.state.slice(1).toLowerCase())}</span>${row.state==='FAILED'&&row.error?`<small class="mobile-download-error">${escapeText(row.error)}</small>`:''}</td><td>${percent(row).toFixed(0)}%<div class="progress"><i style="width:${percent(row)}%"></i></div></td><td>${liveSpeed(row.speed,row.id)}<br><small class="muted">${size(row.downloaded)} / ${size(row.total)}</small></td><td>${liveRemaining(row)}</td><td>${row.torrent?row.peers+' peers':row.connections}</td><td><div class="row-actions"><button data-command="${pauseAction(row)?'pause':row.state==='FAILED'?'retry':'resume'}" data-id="${escapeText(row.id)}" aria-label="${transferLabel(row)}" ${state.offline||(row.state==='COMPLETED'&&!row.seeding)?'disabled':''}>${icon(pauseAction(row)?'pause':'play')}</button><button data-details="${escapeText(row.id)}" aria-label="Download details">${icon('more')}</button></div></td></tr>`).join('');
-  const list=body?`<div class="table-wrap downloads-table"><table><colgroup><col class="select-column"><col class="name-column"><col class="status-column"><col class="progress-column"><col class="speed-column"><col class="eta-column"><col class="connections-column"><col class="actions-column"></colgroup><thead><tr><th><input id="select-all" type="checkbox" aria-label="Select all visible downloads"></th><th>Name</th><th>Status</th><th>Progress</th><th>Speed / Size</th><th>ETA</th><th>Connections</th><th>Actions</th></tr></thead><tbody>${body}</tbody></table></div>`:`<div class="panel empty">${icon('download')}<h2>${state.query?'No matching downloads':'No downloads yet'}</h2><p>Add a link or a torrent to start downloading on your phone.</p><div class="actions empty-actions">${button('Add links','add','plus','primary')}${button('Add torrent','add-torrent','file')}</div></div>`;
+  const tabs=['all','queue','active','completed'].map(tab=>`<button data-tab="${tab}" class="${state.tab===tab?'active':''}">${tab[0].toUpperCase()+tab.slice(1)}<span class="count">${all.filter(row=>matchesDownloadTab(row,tab)).length}</span></button>`).join('');
+  const body=rows().map((row,index)=>`<tr class="${state.selected.has(row.id)?'selected':''}" aria-selected="${state.selected.has(row.id)}" data-row-state="${row.state}" data-seeding="${!!row.seeding}" data-id="${escapeText(row.id)}" draggable="${state.tab==='queue'&&waitingForSlot(row)&&!state.offline}"><td><input type="checkbox" data-select="${escapeText(row.id)}" aria-label="Select ${escapeText(row.name)}" ${state.selected.has(row.id)?'checked':''}></td><td><div class="download-identity">${state.tab==='queue'?`<span class="queue-grip" ${waitingForSlot(row)?'':'style="visibility:hidden"'} title="Drag to reorder" aria-hidden="true">${icon('grip')}</span><span class="queue-position" aria-label="Queue position ${index+1}">${index+1}</span>`:''}<div class="name-cell" data-details="${escapeText(row.id)}" tabindex="0" role="button">${icon(row.torrent?'link':'file')}<span>${escapeText(row.name)}</span></div></div></td><td><span class="download-status ${row.seeding||row.state==='DOWNLOADING'?'green':row.state==='FAILED'?'danger':'muted'}"><span class="status-dot" aria-hidden="true"></span>${row.seeding?'Seeding':row.retryAt!=null?`Retry in ${Math.max(0,Math.ceil((row.retryAt-state.snapshot.time)/1000))}s`:escapeText(row.state[0]+row.state.slice(1).toLowerCase())}</span>${row.state==='FAILED'&&row.error?`<small class="mobile-download-error">${escapeText(row.error)}</small>`:''}</td><td>${percent(row).toFixed(0)}%<div class="progress"><i style="width:${percent(row)}%"></i></div></td><td>${liveSpeed(row.speed,row.id)}<br><small class="muted">${size(row.downloaded)} / ${size(row.total)}</small></td><td>${liveRemaining(row)}</td><td>${row.torrent?row.peers+' peers':row.connections}</td><td><div class="row-actions"><button data-command="${pauseAction(row)?'pause':row.state==='FAILED'?'retry':'resume'}" data-id="${escapeText(row.id)}" aria-label="${transferLabel(row)}" ${state.offline||(row.state==='COMPLETED'&&!row.seeding)?'disabled':''}>${icon(pauseAction(row)?'pause':'play')}</button><button data-details="${escapeText(row.id)}" aria-label="Download details">${icon('more')}</button></div></td></tr>`).join('');
+  const list=body?`<div class="table-wrap downloads-table"><table><colgroup><col class="select-column"><col class="name-column"><col class="status-column"><col class="progress-column"><col class="speed-column"><col class="eta-column"><col class="connections-column"><col class="actions-column"></colgroup><thead><tr><th><input id="select-all" type="checkbox" aria-label="Select all visible downloads"></th><th>Name</th><th>Status</th><th>Progress</th><th>Speed / Size</th><th>ETA</th><th>Connections</th><th>Actions</th></tr></thead><tbody>${body}</tbody></table></div>`:`<div class="panel empty">${icon('download')}<h2>${state.query?'No matching downloads':'No downloads yet'}</h2><p>Add a link or a torrent to start downloading on your phone.</p></div>`;
   const selectedRows=all.filter(row=>state.selected.has(row.id));
   const pauseSelected=selectedRows.some(pauseAction);
   const bulkControl=(text,action,glyph,disabled=false,cls='')=>button(text,action,glyph,cls).replace('<button',disabled?'<button disabled':'<button');
   const bulk=state.selected.size?`<div class="bulk download-bulk" role="group" aria-label="Selected downloads"><button class="plain clear-selection" data-action="clear-download-selection" aria-label="Clear selection">${icon('close')}</button><span class="selection">${state.selected.size} selected</span>${bulkControl(pauseSelected?'Pause':'Resume','bulk-toggle',pauseSelected?'pause':'play',!selectedRows.some(row=>row.state!=='COMPLETED'||row.seeding))}${button('Priority','bulk-priority','priority')}${bulkControl('Refresh links','bulk-refresh-links','link',selectedRows.some(row=>row.torrent||row.state==='COMPLETED'))}${bulkControl('Move to top','bulk-top','download',!selectedRows.some(row=>row.state!=='COMPLETED'))}${button('Remove','bulk-remove','close','danger')}</div>`:'';
-  $('#app').innerHTML=shell('Downloads',`<section class="stats">${stats}</section><nav class="tabs" aria-label="Download filters">${tabs}</nav>${list}${bulk}${state.tab==='queue'&&body?`<div class="queue-drop-top" data-queue-drop-top><span>${icon('arrow-up')}Drop here to reorder</span>${button('Move to top','bulk-top',null,'primary').replace('<button',state.selected.size?'<button':'<button disabled')}</div>`:''}`);
+  $('#app').innerHTML=shell('Downloads',`<section class="stats">${stats}</section><nav class="tabs" aria-label="Download filters">${tabs}</nav>${list}${bulk}${state.tab==='queue'&&rows().some(waitingForSlot)?`<div class="queue-drop-top" data-queue-drop-top><span>${icon('arrow-up')}Drop here to reorder</span>${button('Move to top','bulk-top',null,'primary').replace('<button',state.selected.size?'<button':'<button disabled')}</div>`:''}`);
   $('#app').querySelectorAll('.download-bulk>button:not(.clear-selection)').forEach(control=>{control.setAttribute('aria-label',control.textContent.trim());control.title=control.textContent.trim();});
   const selectAll=$('#select-all'),visible=rows();
   if(selectAll){const count=visible.filter(row=>state.selected.has(row.id)).length;selectAll.checked=visible.length>0&&count===visible.length;selectAll.indeterminate=count>0&&count<visible.length;}
@@ -1123,9 +1150,9 @@ document.addEventListener('input',event=>{if(event.target.id==='checksum-expecte
 document.addEventListener('keydown',event=>{if(event.target.matches('[data-details]')&&['Enter',' '].includes(event.key)){event.preventDefault();openDetails(event.target.dataset.details);}});
 let dragId=null;
 function queueDragIds() {
-  if(!dragId||state.offline||state.page!=='downloads'||state.tab!=='queue'||!state.snapshot?.downloads.some(row=>row.id===dragId&&row.state!=='COMPLETED'))return [];
+  if(!dragId||state.offline||state.page!=='downloads'||state.tab!=='queue'||!state.snapshot?.downloads.some(row=>row.id===dragId&&waitingForSlot(row)))return [];
   const selected=state.selected.has(dragId)?state.selected:new Set([dragId]);
-  return (state.snapshot.downloads||[]).filter(row=>selected.has(row.id)&&row.state!=='COMPLETED').sort((a,b)=>b.priority-a.priority||a.order-b.order||(a.createdAt||0)-(b.createdAt||0)||a.id.localeCompare(b.id)).map(row=>row.id);
+  return (state.snapshot.downloads||[]).filter(row=>selected.has(row.id)&&waitingForSlot(row)).sort(queueOrder).map(row=>row.id);
 }
 function clearQueueDrag() {
   dragId=null;
@@ -1148,8 +1175,8 @@ document.addEventListener('dragover',event=>{
 });
 document.addEventListener('drop',async event=>{
   const ids=queueDragIds(),top=event.target.closest('[data-queue-drop-top]');
-  const target=top?rows().find(row=>!ids.includes(row.id)&&row.state!=='COMPLETED')?.id:event.target.closest('.downloads-table tr[data-id]')?.dataset.id;
-  if(!ids.length||!target||ids.includes(target)){clearQueueDrag();return;}
+  const target=top?rows().find(row=>!ids.includes(row.id)&&waitingForSlot(row))?.id:event.target.closest('.downloads-table tr[data-id]')?.dataset.id;
+  if(!ids.length||!target||ids.includes(target)||!rows().some(row=>row.id===target&&waitingForSlot(row))){clearQueueDrag();return;}
   event.preventDefault();clearQueueDrag();
   try{await api('queue/reorder',{ids,target,after:false});await refresh();}catch(error){toast(error.message);}
   render();

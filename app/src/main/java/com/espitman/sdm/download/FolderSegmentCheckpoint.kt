@@ -14,8 +14,17 @@ internal object FolderSegmentCheckpoint {
             .put("modified", download.lastModified ?: "").put("ranges", JSONArray(ranges.map {
                 JSONArray(listOf(it.start, it.endInclusive))
             }))
-        java.io.FileOutputStream(marker(part)).use { out ->
-            out.write(json.toString().toByteArray(Charsets.UTF_8)); out.fd.sync()
+        val marker = marker(part)
+        marker.parentFile?.mkdirs()
+        val pending = File.createTempFile(marker.name, ".tmp", marker.parentFile)
+        try {
+            java.io.FileOutputStream(pending).use { out ->
+                out.write(json.toString().toByteArray(Charsets.UTF_8))
+                out.fd.sync()
+            }
+            if (!pending.renameTo(marker)) throw java.io.IOException("Could not save segment checkpoint")
+        } finally {
+            pending.delete()
         }
     }
     fun load(part: File, download: Download): List<TransferByteRange>? = try {
@@ -32,5 +41,21 @@ internal object FolderSegmentCheckpoint {
                 ranges.any { file(part,it).length()>it.length }) null else ranges
         }
     } catch (_: Exception) { null }
+    /** Older builds wrote range files before writing a checkpoint. */
+    fun recoverLegacy(part: File, download: Download): List<TransferByteRange>? {
+        if (download.downloadedBytes == 0L || part.length() > 0L || marker(part).exists()) return null
+        val siblings = part.parentFile?.listFiles().orEmpty()
+        val segmentFiles = siblings.filter { it.name.startsWith(part.name + ".segment-") }
+        if (segmentFiles.size !in 2..SegmentedTransferPolicy.MAX_SEGMENT_COUNT) return null
+        val ranges = SegmentedTransferPolicy.plan(download, 0L, segmentFiles.size) ?: return null
+        if (ranges.size != segmentFiles.size || ranges.any { range ->
+                val segment = file(part, range)
+                !segment.isFile || segment.length() > range.length
+            }
+        ) return null
+        save(part, ranges, download)
+        return ranges
+    }
+
     fun bytes(part: File, ranges: List<TransferByteRange>): Long = ranges.sumOf { file(part,it).length().coerceIn(0L,it.length) }
 }

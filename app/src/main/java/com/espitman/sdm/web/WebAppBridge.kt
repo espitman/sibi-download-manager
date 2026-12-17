@@ -522,6 +522,7 @@ class WebAppBridge(context: Context) {
                 com.espitman.sdm.torrent.TorrentStore(context).progress(download.id)?.takeIf { it.downloaded == download.downloadedBytes } else null
             val uploaded = torrent?.uploaded ?: savedTorrent?.uploaded ?: 0L
             JSONObject().put("id", download.id).put("name", download.fileName).put("state", download.state.name)
+                .put("readyToStart", com.espitman.sdm.download.DownloadQueuePolicy.readyToStart(download, now))
                 .put("downloaded", download.downloadedBytes).put("total", download.totalBytes ?: JSONObject.NULL)
                 .put("speed", torrent?.downloadRate?.toLong() ?: rates[download.id] ?: 0L)
                 .put("connections", if (download.state in setOf(DownloadState.CONNECTING, DownloadState.DOWNLOADING)) HttpConnectionTelemetry.active.value[download.id] ?: 0 else 0)

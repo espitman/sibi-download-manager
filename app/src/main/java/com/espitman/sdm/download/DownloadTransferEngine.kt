@@ -31,6 +31,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
@@ -57,7 +58,11 @@ interface Clock {
 }
 
 class DownloadTransferEngine(
-    okHttpClient: OkHttpClient = OkHttpClient(),
+    okHttpClient: OkHttpClient = OkHttpClient.Builder()
+        // Parallel bodies may advance at different rates. Use socket backpressure
+        // instead of buffering unread HTTP/2 data for every range in the heap.
+        .protocols(listOf(Protocol.HTTP_1_1))
+        .build(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: Clock = Clock.SystemClock,
     private val bufferSizeBytes: Int = DEFAULT_BUFFER_SIZE_BYTES,
@@ -89,6 +94,7 @@ class DownloadTransferEngine(
         repository: DownloadRepository,
         pauseRequested: () -> Boolean = { false },
         pauseCause: () -> DownloadPauseCause? = { null },
+        allowFreshRestartOnResume: Boolean = true,
     ) = withContext(ioDispatcher) {
         require(downloadId.isNotBlank()) { "Download ID cannot be blank" }
         require(url.isNotBlank()) { "URL cannot be blank" }
@@ -125,6 +131,7 @@ class DownloadTransferEngine(
             tempFile.parentFile?.listFiles()?.filter { it.name.startsWith(tempFile.name + ".segment-") }?.forEach(::deleteQuietly)
         }
         val preservedSegments = FolderSegmentCheckpoint.load(tempFile, existingDownload)
+            ?: FolderSegmentCheckpoint.recoverLegacy(tempFile, existingDownload)
         if (preservedSegments == null) {
             if (FolderSegmentCheckpoint.marker(tempFile).exists()) {
                 // A deliberate restart or changed identity must not reuse old range data.
@@ -248,6 +255,10 @@ class DownloadTransferEngine(
                     persistPausedIfRequested(repository, downloadId, tempFile, pauseRequested, pauseCause)
                     throw cancellation
                 }
+                val savedRanges = FolderSegmentCheckpoint.load(tempFile, existingDownload)
+                if (savedRanges != null) {
+                    updateProgress(repository, downloadId, FolderSegmentCheckpoint.bytes(tempFile, savedRanges))
+                }
                 if (e is IOException && networkUnavailable()) throw OfflineTransferRetryException(e)
                 reportFailure(repository, downloadId, transferFailureMessage(e, "Segmented transfer failure"))
                 return@withContext
@@ -255,7 +266,7 @@ class DownloadTransferEngine(
         }
 
         if (segmentPlan != null) {
-            // Range refusal already reset the repository and removed segment data.
+            // A server that refuses ranges can use a single stream when no bytes were saved.
             resumeOffset = 0L
             isResume = false
         }
@@ -288,7 +299,14 @@ class DownloadTransferEngine(
                     var treatAsFreshRestart = fallbackUsed && !sendRange
 
                     if (sendRange) {
-                        when (HttpRangeResume.classifyResumeStatus(response.code)) {
+                        val action = HttpRangeResume.classifyResumeStatus(response.code)
+                        val requiresRestart = action == HttpRangeResume.ResumeStatusAction.UseFullBodyRestart ||
+                            action == HttpRangeResume.ResumeStatusAction.FetchFreshGet
+                        if (requiresRestart && !allowFreshRestartOnResume) {
+                            reportFailure(repository, downloadId, RANGE_RESUME_REFUSED)
+                            return@withContext
+                        }
+                        when (action) {
                             HttpRangeResume.ResumeStatusAction.ContinuePartial -> {
                                 val contentRange = try {
                                     HttpRangeResume.validateContentRange(
@@ -695,7 +713,7 @@ class DownloadTransferEngine(
         downloadId: String,
         requestContext: ScopedRequestContext?,
     ): Boolean {
-        val segmentFiles = ranges.map { segmentFile(tempFile, it) }
+        val segmentFiles = ranges.map { FolderSegmentCheckpoint.file(tempFile, it) }
         val current = repository.get(downloadId) ?: error("Download not found")
         var resuming = FolderSegmentCheckpoint.load(tempFile, current) == ranges
         if (!resuming) {
@@ -723,6 +741,9 @@ class DownloadTransferEngine(
                 }
                 FolderSegmentCheckpoint.save(tempFile, ranges, current)
                 resuming = true
+            } else if (preserveSegmentsOnPause()) {
+                // Publish the layout before workers write, so even a process kill retains every range.
+                FolderSegmentCheckpoint.save(tempFile, ranges, current)
             }
         }
         deleteQuietly(tempFile)
@@ -775,32 +796,24 @@ class DownloadTransferEngine(
             segmentFiles.forEach(::deleteQuietly)
             deleteQuietly(FolderSegmentCheckpoint.marker(tempFile))
             true
-        } catch (_: SegmentFallbackException) {
+        } catch (error: SegmentFallbackException) {
+            val savedBytes = FolderSegmentCheckpoint.bytes(tempFile, ranges)
+            if (savedBytes > 0L) {
+                if (FolderSegmentCheckpoint.load(tempFile, current) != ranges) {
+                    FolderSegmentCheckpoint.save(tempFile, ranges, current)
+                }
+                throw IOException(error.message ?: RANGE_RESUME_REFUSED, error)
+            }
+            if (!error.canUseFullResponse) throw error
             deleteQuietly(FolderSegmentCheckpoint.marker(tempFile))
             segmentFiles.forEach(::deleteQuietly)
             deleteQuietly(tempFile)
-            val current = repository.get(downloadId)
-                ?: throw IllegalArgumentException("Download not found: $downloadId")
-            repository.beginFreshRestart(
-                id = downloadId,
-                nowEpochMillis = validTimestamp(current.updatedAtEpochMillis),
-                etag = validators.etag,
-                lastModified = validators.lastModified,
-                totalBytes = totalBytes,
-            )
             false
         } catch (cancellation: CancellationException) {
-            if (preserveSegmentsOnPause() || resuming) {
-                FolderSegmentCheckpoint.save(tempFile, ranges, current)
-            } else recoverSegmentArtifacts(tempFile)
+            if (!preserveSegmentsOnPause() && !resuming) recoverSegmentArtifacts(tempFile)
             throw cancellation
-        } catch (error: Throwable) {
-            throw error
         }
     }
-
-    private fun segmentFile(tempFile: File, range: TransferByteRange): File =
-        File(tempFile.path + ".segment-${range.start}-${range.endInclusive}")
 
     /**
      * Converts only the verified contiguous prefix of interrupted segment files into the
@@ -882,7 +895,10 @@ class DownloadTransferEngine(
         try {
             call.execute().use { response ->
                 if (response.code != HttpRangeResume.HTTP_PARTIAL_CONTENT) {
-                    throw SegmentFallbackException()
+                    throw SegmentFallbackException(
+                        message = "HTTP ${response.code}: expected 206 Partial Content",
+                        canUseFullResponse = response.code == 200 || response.code == 416,
+                    )
                 }
                 val parsed = try {
                     HttpRangeResume.validateContentRange(
@@ -941,7 +957,7 @@ class DownloadTransferEngine(
                         stream.flush()
                     }
                 }
-                if (received != range.length) throw SegmentFallbackException()
+                if (received != range.length) throw IOException("Incomplete segment response")
             }
         } finally {
             cancellationHandle.dispose()
@@ -1174,4 +1190,9 @@ class DownloadTransferEngine(
     }
 }
 
-private class SegmentFallbackException : IOException()
+private const val RANGE_RESUME_REFUSED = "Server refused to resume. Partial download kept."
+
+private class SegmentFallbackException(
+    message: String? = null,
+    val canUseFullResponse: Boolean = false,
+) : IOException(message)

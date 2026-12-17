@@ -58,7 +58,9 @@ class SafDownloadDestinationPublisher(
                 displayName = uniqueName,
             )
             try {
-                trees.writeFrom(created.documentUri, localFile)
+                CopyProgress.track(download.id) { report ->
+                    trees.writeWithProgress(created.documentUri, localFile, report)
+                }
             } catch (error: IOException) {
                 trees.deleteDocument(created.documentUri)
                 throw error

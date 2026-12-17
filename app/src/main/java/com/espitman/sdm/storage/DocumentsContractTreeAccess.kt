@@ -75,11 +75,13 @@ class DocumentsContractTreeAccess(
         return CreatedTreeDocument(created.toString(), displayName)
     }
 
-    override fun writeFrom(documentUri: String, source: File) {
+    override fun writeFrom(documentUri: String, source: File) = writeWithProgress(documentUri, source) {}
+
+    override fun writeWithProgress(documentUri: String, source: File, report: (Int) -> Unit) {
         val uri = android.net.Uri.parse(documentUri)
         try {
             contentResolver.openOutputStream(uri, "w")?.use { output ->
-                source.inputStream().use { input -> input.copyTo(output) }
+                source.inputStream().use { input -> copyReportingProgress(input, output, source.length(), report) }
             } ?: throw IOException("Could not write to the selected folder")
         } catch (denied: SecurityException) {
             throw IOException("Folder access was revoked", denied)

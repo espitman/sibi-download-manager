@@ -31,6 +31,7 @@ interface UserTreeAccess {
         return createFile(treeUri, mimeType, displayName)
     }
     fun writeFrom(documentUri: String, source: File)
+    fun writeWithProgress(documentUri: String, source: File, report: (Int) -> Unit) = writeFrom(documentUri, source)
     fun deleteDocument(documentUri: String): Boolean
 }
 

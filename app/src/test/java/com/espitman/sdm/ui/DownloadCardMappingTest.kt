@@ -9,6 +9,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DownloadCardMappingTest {
+    @Test fun scheduledDownloadJoinsQueueOnlyInsideItsWindow() {
+        val scheduled = recordFor(DownloadState.QUEUED).copy(
+            schedule = com.espitman.sdm.domain.DownloadSchedule(
+                com.espitman.sdm.domain.DownloadSchedule.Kind.ONCE, 4000L, 8000L
+            )
+        )
+        for (now in listOf(3000L, 4000L, 9000L)) {
+            val card = mapDownloadToCard(scheduled, now)
+            assertEquals(now == 4000L, matchesDownloadCategory(card, DownloadCategory.Queued))
+            assertFalse(matchesDownloadCategory(card, DownloadCategory.Active))
+        }
+    }
+
+    @Test fun externalFileStaysActiveUntilPublished() {
+        val d = record(state = DownloadState.DOWNLOADING, downloadedBytes = 1000)
+            .copy(destinationTreeUri = "content://provider/tree/usb")
+        val card = mapDownloadToCard(d, 2000)
+        assertEquals(DownloadCategory.Active, card.category)
+        assertEquals("Finalizing file…", card.trailing)
+        val copying = mapDownloadToCard(d, 2000, copyPercent = 42)
+        assertEquals("Copying · 42%", copying.trailing)
+        assertEquals(card.progress, copying.progress, 0f)
+        assertFalse(mapDownloadToCard(d.copy(downloadedBytes = 999), 2000).trailing == card.trailing)
+        assertEquals("Completed", mapDownloadToCard(d.copy(state = DownloadState.COMPLETED, completedAtEpochMillis = 2000), 2000).trailing)
+    }
+
     @Test fun pendingRetryShowsCountdownAndPauseThenRevertsToManualRetryWhenDisabled() {
         val d=Download(url="https://example.com/f",fileName="f",createdAtEpochMillis=1000,state=DownloadState.FAILED,error="HTTP 503",failedAtEpochMillis=1000)
         val card=mapDownloadToCard(d,1500,retrySettings=com.espitman.sdm.domain.AutomaticRetrySettings(3,10))
@@ -66,7 +92,7 @@ class DownloadCardMappingTest {
             recentBytesPerSecond = 64_000L,
         )
 
-        assertEquals(DownloadCategory.Queued, card.category)
+        assertEquals(DownloadCategory.Active, card.category)
         assertEquals("64 KB/s", card.metadataValue)
         assertEquals("50% · 62.50 KB", card.progressLabel)
         assertEquals("00:01 left", card.trailing)
@@ -118,7 +144,7 @@ class DownloadCardMappingTest {
             nowEpochMillis = 2_000L,
         )
 
-        assertEquals(DownloadCategory.Queued, card.category)
+        assertEquals(DownloadCategory.Active, card.category)
         assertEquals("Connecting…", card.metadataValue)
         assertEquals("Calculating…", card.trailing)
     }
@@ -143,7 +169,7 @@ class DownloadCardMappingTest {
     }
 
     @Test
-    fun pausedAndFailedBothAppearInQueueWithTheirOwnStates() {
+    fun pausedAndFailedKeepTheirActionsOutsideQueue() {
         val paused = mapDownloadToCard(
             record(state = DownloadState.PAUSED, downloadedBytes = 250L),
             nowEpochMillis = 2_000L,
@@ -161,24 +187,24 @@ class DownloadCardMappingTest {
         assertEquals("Paused", paused.metadataValue)
         assertEquals("Paused", paused.trailing)
         assertTrue(paused.showPlayAction)
-        assertEquals(listOf(paused.id), filterDownloadCards(listOf(paused), DownloadCategory.Queued, "").map { it.id })
+        assertTrue(filterDownloadCards(listOf(paused), DownloadCategory.Queued, "").isEmpty())
         assertEquals(DownloadCategory.Queued, failed.category)
         assertFalse(failed.isQueued)
         assertEquals("Error · Download failed", failed.metadataValue)
         assertEquals("Retry", failed.trailing)
         assertTrue(failed.showPlayAction)
         assertEquals(listOf(failed.id), filterDownloadCards(listOf(failed), DownloadCategory.All, "").map { it.id })
-        assertEquals(listOf(failed.id), filterDownloadCards(listOf(failed), DownloadCategory.Queued, "").map { it.id })
+        assertTrue(filterDownloadCards(listOf(failed), DownloadCategory.Queued, "").isEmpty())
         assertTrue(filterDownloadCards(listOf(failed), DownloadCategory.Completed, "").isEmpty())
     }
 
     @Test
-    fun everyDownloadStateLandsInExactlyOneOpenDesignCategory() {
+    fun activeFilterIncludesEveryStateExceptPausedAndCompleted() {
         val expected = mapOf(
             DownloadState.QUEUED to DownloadCategory.Queued,
             DownloadState.COMPLETED to DownloadCategory.Completed,
-            DownloadState.CONNECTING to DownloadCategory.Queued,
-            DownloadState.DOWNLOADING to DownloadCategory.Queued,
+            DownloadState.CONNECTING to DownloadCategory.Active,
+            DownloadState.DOWNLOADING to DownloadCategory.Active,
             DownloadState.PAUSED to DownloadCategory.Queued,
             DownloadState.FAILED to DownloadCategory.Queued,
             DownloadState.CANCELLED to DownloadCategory.Queued,
@@ -186,7 +212,7 @@ class DownloadCardMappingTest {
         assertEquals(DownloadState.entries.toSet(), expected.keys)
 
         assertEquals(
-            listOf(DownloadCategory.All, DownloadCategory.Queued, DownloadCategory.Completed),
+            listOf(DownloadCategory.All, DownloadCategory.Queued, DownloadCategory.Active, DownloadCategory.Completed),
             DownloadCategory.entries.toList(),
         )
 
@@ -196,7 +222,13 @@ class DownloadCardMappingTest {
             assertEquals(listOf(card.id), filterDownloadCards(listOf(card), DownloadCategory.All, "").map { it.id })
             downloadStatusCategories.forEach { category ->
                 val ids = filterDownloadCards(listOf(card), category, "").map { it.id }
-                if (category == card.category) {
+                val running = state == DownloadState.CONNECTING || state == DownloadState.DOWNLOADING
+                val expectedToMatch = when (category) {
+                    DownloadCategory.Queued -> running || state == DownloadState.QUEUED
+                    DownloadCategory.Active -> running
+                    else -> category == card.category
+                }
+                if (expectedToMatch) {
                     assertEquals(listOf(card.id), ids)
                 } else {
                     assertTrue(ids.isEmpty())
@@ -222,8 +254,9 @@ class DownloadCardMappingTest {
         val cards = listOf(queuedDune, queuedOther, downloadingDune)
 
         assertEquals(listOf("queued-dune", "active-dune"), filterDownloadCards(cards, DownloadCategory.All, "dune").map { it.id })
-        assertEquals(listOf("queued-dune", "active-dune"), filterDownloadCards(cards, DownloadCategory.Queued, "dune").map { it.id })
-        assertEquals(listOf("queued-dune", "active-dune"), filterDownloadCards(cards, DownloadCategory.Queued, "DUNE").map { it.id })
+        assertEquals(listOf("active-dune", "queued-dune"), filterDownloadCards(cards, DownloadCategory.Queued, "dune").map { it.id })
+        assertEquals(listOf("active-dune", "queued-dune"), filterDownloadCards(cards, DownloadCategory.Queued, "DUNE").map { it.id })
+        assertEquals(listOf("active-dune"), filterDownloadCards(cards, DownloadCategory.Active, "dune").map { it.id })
         assertTrue(filterDownloadCards(cards, DownloadCategory.Completed, "dune").isEmpty())
         assertTrue(filterDownloadCards(cards, DownloadCategory.Queued, "no-such-file").isEmpty())
         assertTrue(filterDownloadCards(cards, DownloadCategory.All, "no-such-file").isEmpty())
@@ -237,12 +270,17 @@ class DownloadCardMappingTest {
 
         assertEquals(listOf("moving"), visible(DownloadCategory.All))
         assertEquals(listOf("moving"), visible(DownloadCategory.Queued))
+        assertTrue(visible(DownloadCategory.Active).isEmpty())
         assertTrue(visible(DownloadCategory.Completed).isEmpty())
 
         live = live.copy(state = DownloadState.DOWNLOADING, downloadedBytes = 500L, startedAtEpochMillis = 1_000L)
         assertEquals(listOf("moving"), visible(DownloadCategory.All, "MOV"))
         assertEquals(listOf("moving"), visible(DownloadCategory.Queued, "MOV"))
+        assertEquals(listOf("moving"), visible(DownloadCategory.Active, "MOV"))
         assertTrue(visible(DownloadCategory.Completed).isEmpty())
+
+        live = live.copy(state = DownloadState.PAUSED)
+        assertTrue(visible(DownloadCategory.Active).isEmpty())
 
         live = live.copy(
             state = DownloadState.COMPLETED,
@@ -287,7 +325,7 @@ class DownloadCardMappingTest {
             assertEquals(if (failure == DownloadFailure.BROWSER_SESSION_EXPIRED) "Sign in again" else "Retry", card.trailing)
             assertTrue(card.showPlayAction)
             assertEquals(DownloadCategory.Queued, card.category)
-            assertEquals(listOf(card.id), filterDownloadCards(listOf(card), DownloadCategory.Queued, "").map { it.id })
+            assertTrue(filterDownloadCards(listOf(card), DownloadCategory.Queued, "").isEmpty())
             assertTrue(filterDownloadCards(listOf(card), DownloadCategory.Completed, "").isEmpty())
         }
     }
@@ -345,7 +383,8 @@ class DownloadCardMappingTest {
         assertEquals(
             mapOf(
                 DownloadCategory.All to 2,
-                DownloadCategory.Queued to 2,
+                DownloadCategory.Queued to 1,
+                DownloadCategory.Active to 0,
                 DownloadCategory.Completed to 0,
             ),
             downloadTabCounts(visible),
@@ -359,7 +398,7 @@ class DownloadCardMappingTest {
         assertEquals("Finished files will appear here.", emptyDownloadsDescription(DownloadCategory.Completed))
     }
 
-    @Test fun allAndQueueIncludePausedFailedAndActiveWhileCompletedStaysSeparate() {
+    @Test fun onlyRunningTransfersAppearInBothQueueAndActive() {
         val cards = listOf(
             mapDownloadToCard(recordFor(DownloadState.COMPLETED), 3_000L),
             mapDownloadToCard(recordFor(DownloadState.PAUSED), 3_000L),
@@ -368,11 +407,12 @@ class DownloadCardMappingTest {
         )
         val ordered = orderDownloadCards(cards)
         assertEquals(listOf("paused", "failed", "downloading", "completed"), ordered.map { it.id })
-        assertEquals(listOf("paused", "failed", "downloading"),
+        assertEquals(listOf("downloading"),
             filterDownloadCards(ordered, DownloadCategory.Queued, "").map { it.id })
         assertEquals(listOf("paused", "failed", "downloading", "completed"),
             filterDownloadCards(ordered, DownloadCategory.All, "").map { it.id })
-        assertEquals(3, downloadTabCounts(ordered).getValue(DownloadCategory.Queued))
+        assertEquals(1, downloadTabCounts(ordered).getValue(DownloadCategory.Queued))
+        assertEquals(1, downloadTabCounts(ordered).getValue(DownloadCategory.Active))
     }
 
     @Test fun dragRequiresExplicitReorderModeInAllOrQueue() {
@@ -382,7 +422,7 @@ class DownloadCardMappingTest {
         listOf(paused, failed).forEach { card ->
             assertFalse(canReorderDownloadCard(card, DownloadCategory.All, "", false, false))
             assertTrue(canReorderDownloadCard(card, DownloadCategory.All, "", false, true))
-            assertTrue(canReorderDownloadCard(card, DownloadCategory.Queued, "", false, true))
+            assertFalse(canReorderDownloadCard(card, DownloadCategory.Queued, "", false, true))
             assertFalse(canReorderDownloadCard(card, DownloadCategory.All, "", true, true))
             assertFalse(canReorderDownloadCard(card, DownloadCategory.All, "name", false, true))
         }

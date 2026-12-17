@@ -363,7 +363,6 @@ input[type="radio"]:disabled{opacity:.45;cursor:default}
 
 .file-toolbar .actions{flex-wrap:wrap}.file-toolbar label{display:flex;align-items:center;gap:8px}
 
-.empty-actions{justify-content:center;flex-wrap:wrap;margin-top:24px}
 [data-details]:focus-visible{outline:2px solid var(--gold-hi);outline-offset:3px;border-radius:4px}
 @media(max-width:760px){
   .downloads-table tbody tr{grid-template-columns:24px minmax(0,1fr) 36px}
@@ -634,7 +633,7 @@ dialog header h2 { display: flex; align-items: center; gap: 12px; }
 
 @media(max-width:760px){.downloads-table td:first-child,.downloads-table td:nth-child(8){grid-area:auto}.downloads-table td:nth-child(4){padding-right:100px}}
 
-@media(max-width:760px){.downloads-page>.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0}.downloads-page>.tabs>button{min-width:0;justify-content:center;padding:12px 4px;gap:5px;font-size:clamp(12px,3.3vw,14px)}.downloads-page>.tabs .count{font-size:12px;padding:2px 4px}}
+@media(max-width:760px){.downloads-page>.tabs{display:flex;justify-content:space-between;gap:4px;overflow-x:auto}.downloads-page>.tabs>button{flex:none;min-width:max-content;justify-content:center;padding:12px 4px;gap:5px;font-size:clamp(12px,3.3vw,14px)}.downloads-page>.tabs .count{font-size:12px;padding:2px 4px}}
 
 .file-preview:empty{display:none}
 

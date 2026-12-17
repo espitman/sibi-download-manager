@@ -43,6 +43,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import com.espitman.sdm.ui.theme.*
 import com.espitman.sdm.network.ScopedRequestContext
 import kotlinx.coroutines.launch
+import com.espitman.sdm.storage.*
 
 @Composable
 internal fun AddDownloadSheet(
@@ -57,8 +58,15 @@ internal fun AddDownloadSheet(
     var useBrowserSession by remember { mutableStateOf(true) }
     var retainBrowserSession by remember { mutableStateOf(true) }
     val selectedContext = requestContext?.takeIf { useBrowserSession }?.copy(retainSession = retainBrowserSession)
+    val context = LocalContext.current
+    var checkingFolder by remember { mutableStateOf(false) }
+    var folder by rememberSaveable { mutableStateOf<String?>(null) }
+    var folderLabel by rememberSaveable { mutableStateOf("") }
+    val allocator = remember(folder, folderLabel) {
+        folder?.let { uri -> explicitFolderAllocator(context, uri, folderLabel) }
+    }
     val clipboard = LocalClipboardManager.current
-    var url by remember(initialUrl) {
+    var url by rememberSaveable(initialUrl) {
         mutableStateOf(initialDownloadUrl(initialUrl, clipboard.getText()?.text))
     }
     var urlError by remember { mutableStateOf<String?>(null) }
@@ -106,7 +114,7 @@ internal fun AddDownloadSheet(
         submittingTotal = links.urls.size
         submittedCount = 0
         val outcome = submitDownloadLinks(links.urls, onProgress = { done, _ -> submittedCount = done }) { link ->
-            coordinator.submit(link, startNow, if (links.urls.size == 1) selectedContext else null, schedule)
+            coordinator.submit(link, startNow, if (links.urls.size == 1) selectedContext else null, schedule, destinationAllocatorOverride = allocator)
         }
         val remaining = links.invalidLines + outcome.failedUrls
         isSubmitting = false
@@ -270,13 +278,19 @@ internal fun AddDownloadSheet(
                                 modifier = Modifier.widthIn(max = 176.dp),
                             )
                         }
+                    if (!url.trim().startsWith("magnet:", true) && android.net.Uri.parse(url.trim()).path?.endsWith(".torrent", true) != true) {
+                        FolderChoice(folder, folderLabel, !isSubmitting, onToast, checkingFolder, { checkingFolder = it }) { uri, label ->
+                            folder = uri
+                            folderLabel = label
+                        }
+                    }
                     }
                     if (requestContext != null) BrowserSessionConsent(useBrowserSession, retainBrowserSession, requestContext.isPrivate, !isSubmitting, { useBrowserSession = it }, { retainBrowserSession = it })
-                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(contentPadding = PaddingValues(horizontal = 8.dp), onClick = { submit(startNow = false) }, enabled = !isSubmitting, colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = SdmMuted), shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, SdmLine), modifier = Modifier.weight(.58f).height(48.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(contentPadding = PaddingValues(horizontal = 8.dp), onClick = { submit(startNow = false) }, enabled = !isSubmitting && !checkingFolder, colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = SdmMuted), shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, SdmLine), modifier = Modifier.weight(.58f).height(48.dp)) {
                             Text(if (isSubmitting) "$submittedCount/$submittingTotal" else if (parsedLinks.urls.size > 1) "Queue ${parsedLinks.urls.size}" else "Queue", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
-                        Button(onClick = { submit(startNow = true) }, enabled = url.isNotBlank() && !isSubmitting, colors = ButtonDefaults.buttonColors(containerColor = SdmGold, contentColor = Color(0xFF080808)), shape = RoundedCornerShape(15.dp), modifier = Modifier.weight(1.2f).height(48.dp)) {
+                        Button(onClick = { submit(startNow = true) }, enabled = url.isNotBlank() && !isSubmitting && !checkingFolder, colors = ButtonDefaults.buttonColors(containerColor = SdmGold, contentColor = Color(0xFF080808)), shape = RoundedCornerShape(15.dp), modifier = Modifier.weight(1.2f).height(48.dp)) {
                             Icon(SdmIcons.Download, null, modifier = Modifier.size(21.dp))
                             Spacer(Modifier.width(9.dp))
                             Text(if (schedule != null) "Add scheduled" else if (parsedLinks.urls.size > 1) "Download ${parsedLinks.urls.size}" else "Download", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
@@ -310,5 +324,83 @@ private fun FieldTool(label: String, icon: androidx.compose.ui.graphics.vector.I
         Icon(icon, null, tint = if (enabled) SdmMuted else SdmMuted.copy(alpha = 0.5f), modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
         Text(label, color = if (enabled) SdmMuted else SdmMuted.copy(alpha = 0.5f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun FolderChoice(
+    selected: String?, label: String, enabled: Boolean, onError: (String) -> Unit,
+    checking: Boolean, setChecking: (Boolean) -> Unit,
+    select: (String?, String) -> Unit,
+) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("saved_download_folders", 0) }
+    var folders by remember { mutableStateOf(prefs.all.mapValues { it.value.toString() }) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var saving by rememberSaveable { mutableStateOf(false) }
+
+    val scope = rememberCoroutineScope()
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            setChecking(true)
+            scope.launch {
+                try {
+                    val key = uri.toString()
+                    val name = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val resolver = context.contentResolver
+                        resolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        val info = DocumentsContractTreeAccess(resolver).inspect(key)
+                        check(info.state == UserTreeState.Writable)
+                        SaveLocationLabels.fromTree(key, info.displayName)
+                    }
+                    if (saving) {
+                        prefs.edit().putString(key, name).apply()
+                        folders = folders + (key to name)
+                    }
+                    select(key, name)
+                    expanded = false
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    onError("Could not access this folder. Choose a writable folder.")
+                } finally {
+                    setChecking(false)
+                }
+            }
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).border(1.dp, SdmLine, RoundedCornerShape(14.dp))) {
+        Row(Modifier.fillMaxWidth().clickable(enabled && !checking) { expanded = !expanded }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(SdmIcons.FolderPlain, null, tint = SdmGoldHigh, modifier = Modifier.size(19.dp))
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text("Save to", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(if (checking) "Checking folder…" else if (selected == null) "Default" else label, color = SdmMuted, fontSize = 12.sp)
+            }
+            Icon(SdmIcons.Chevron, null, tint = SdmMuted, modifier = Modifier.size(16.dp))
+        }
+        if (expanded && enabled && !checking) {
+            Text("Default", color = if (selected == null) SdmGoldHigh else LocalContentColor.current,
+                modifier = Modifier.fillMaxWidth().clickable { select(null, ""); expanded = false }.padding(14.dp))
+            folders.entries.sortedBy { it.value }.forEach { (uri, name) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable { select(uri, name); expanded = false }.padding(14.dp)) {
+                        Text(name, color = if (selected == uri) SdmGoldHigh else LocalContentColor.current)
+                        Text(android.net.Uri.parse(uri).lastPathSegment.orEmpty(), color = SdmMuted, fontSize = 11.sp)
+                    }
+                    IconButton(onClick = {
+                        prefs.edit().remove(uri).apply()
+                        folders = folders - uri
+                    }) { Icon(SdmIcons.Close, "Remove $name from saved folders", tint = SdmMuted) }
+                }
+            }
+            listOf("Choose once" to false, "Add saved folder" to true).forEach { (title, save) ->
+                Text(title, color = SdmGoldHigh, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().clickable {
+                    saving = save
+                    picker.launch(selected?.let(android.net.Uri::parse))
+                }.padding(14.dp))
+            }
+        }
     }
 }

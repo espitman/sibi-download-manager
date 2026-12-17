@@ -155,3 +155,16 @@ class SaveLocationDestinationAllocator(
             directory.list()?.toSet().orEmpty()
     }
 }
+
+internal fun explicitFolderAllocator(context: android.content.Context, uri: String, label: String) =
+    DestinationAllocator { name ->
+        val resolver = context.contentResolver
+        val info = DocumentsContractTreeAccess(resolver).inspect(uri)
+        if (!PersistableTreeUriGrants(resolver).hasReadWrite(uri) || info.state != UserTreeState.Writable) {
+            throw IOException("Folder unavailable. Choose the download folder again.")
+        }
+        val staging = SaveLocationDestinationAllocator.stagingDirectory(AppSpecificDownloadsDirectory.from(context))
+        AppPrivateDestinationAllocator.reserveInDirectory(
+            staging, name, info.childDisplayNames + staging.list().orEmpty(), uri, label,
+        )
+    }

@@ -6,6 +6,7 @@ import com.espitman.sdm.storage.StorageCapacity
 import com.espitman.sdm.storage.StorageCapacityProbe
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
@@ -137,14 +138,107 @@ class DownloadTransferEngineSegmentedTest {
     }
 
     @Test
-    fun convertedPrefixFallsBackSafelyWhenServerRefusesRanges() = runBlocking {
+    fun convertedPrefixIsRetainedWhenServerRefusesRanges() = runBlocking {
         server.dispatcher = rangeDispatcher(ignoreRanges = true)
         val (repo, destination, part) = fixture("converted-fallback")
         part.writeBytes(payload.copyOfRange(0, 600_000))
         engine().executeTransfer("converted-fallback", server.url("/file").toString(), part, repo)
-        assertEquals(DownloadState.COMPLETED, repo.get("converted-fallback")!!.state)
+        val failed = repo.get("converted-fallback")!!
+        val ranges = FolderSegmentCheckpoint.load(part, failed)!!
+        assertEquals(DownloadState.FAILED, failed.state)
+        assertEquals(600_000L, failed.downloadedBytes)
+        assertEquals(600_000L, FolderSegmentCheckpoint.bytes(part, ranges))
+        assertFalse(destination.exists())
+        assertFalse(requests.any { it == null })
+    }
+
+    @Test
+    fun transientFailureKeepsBytesWrittenDuringTheActiveTransfer() = runBlocking {
+        val (repo, destination, part) = fixture("transient-ranges")
+        val download = repo.get("transient-ranges")!!
+        val ranges = SegmentedTransferPolicy.plan(download, 0)!!
+        val written = CountDownLatch(1)
+        val validResponses = rangeDispatcher(ignoreRanges = false)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.getHeader("Range") == ranges.first().headerValue()) {
+                    check(written.await(5, TimeUnit.SECONDS))
+                    return MockResponse().setResponseCode(503)
+                }
+                return validResponses.dispatch(request)
+            }
+        }
+        val transfer = DownloadTransferEngine(
+            onChunkRead = { written.countDown() },
+            preserveSegmentsOnPause = { true },
+        )
+
+        transfer.executeTransfer(download.id, download.url, part, repo)
+
+        val failed = repo.get(download.id)!!
+        val saved = FolderSegmentCheckpoint.file(part, ranges[1]).length()
+        assertTrue(saved > 0)
+        assertEquals(saved, failed.downloadedBytes)
+        assertEquals(DownloadState.FAILED, failed.state)
+        assertEquals(ranges, FolderSegmentCheckpoint.load(part, failed))
+
+        repo.transition(download.id, DownloadState.QUEUED, failed.updatedAtEpochMillis)
+        requests.clear()
+        server.dispatcher = validResponses
+        transfer.executeTransfer(download.id, download.url, part, repo)
+
+        val resumedAt = minOf(ranges[1].start + saved, ranges[1].endInclusive)
+        assertTrue(requests.contains("bytes=$resumedAt-${ranges[1].endInclusive}"))
         assertArrayEquals(payload, destination.readBytes())
-        assertTrue(requests.any { it == null })
+    }
+
+    @Test
+    fun legacyNonContiguousSegmentsSurviveRangeRejectionAndResumeAtTheirOffsets() = runBlocking {
+        val (repo, destination, part) = fixture("legacy-ranges")
+        val download = repo.get("legacy-ranges")!!.copy(downloadedBytes = 31L)
+        repo.insert(download)
+        val ranges = SegmentedTransferPolicy.plan(download, 0)!!
+        FolderSegmentCheckpoint.file(part, ranges[0]).createNewFile()
+        val secondStart = ranges[1].start.toInt()
+        FolderSegmentCheckpoint.file(part, ranges[1]).writeBytes(payload.copyOfRange(secondStart, secondStart + 31))
+        server.dispatcher = rangeDispatcher(ignoreRanges = true)
+
+        engine().executeTransfer(download.id, download.url, part, repo)
+
+        val failed = repo.get(download.id)!!
+        assertEquals(DownloadState.FAILED, failed.state)
+        assertEquals(31L, failed.downloadedBytes)
+        assertEquals(ranges, FolderSegmentCheckpoint.load(part, failed))
+        assertFalse(requests.any { it == null })
+
+        repo.transition(download.id, DownloadState.QUEUED, failed.updatedAtEpochMillis)
+        requests.clear()
+        server.dispatcher = rangeDispatcher(ignoreRanges = false)
+        engine().executeTransfer(download.id, download.url, part, repo)
+
+        assertEquals(setOf("bytes=0-524296", "bytes=524328-1048592"), requests.toSet())
+        assertArrayEquals(payload, destination.readBytes())
+    }
+
+    @Test
+    fun singleStreamResumeRejectionKeepsTheOriginalPart() = runBlocking {
+        val (repo, destination, part) = fixture("single-resume")
+        val prefix = payload.copyOfRange(0, 8192)
+        val download = repo.get("single-resume")!!.copy(
+            acceptsRanges = false,
+            downloadedBytes = prefix.size.toLong(),
+        )
+        repo.insert(download)
+        part.writeBytes(prefix)
+        server.dispatcher = rangeDispatcher(ignoreRanges = true)
+
+        engine().executeTransfer(download.id, download.url, part, repo, allowFreshRestartOnResume = false)
+
+        assertEquals(DownloadState.FAILED, repo.get(download.id)!!.state)
+        assertEquals(prefix.size.toLong(), repo.get(download.id)!!.downloadedBytes)
+        assertArrayEquals(prefix, part.readBytes())
+        assertEquals(listOf("bytes=8192-"), requests.toList())
+        assertFalse(destination.exists())
     }
 
     @Test

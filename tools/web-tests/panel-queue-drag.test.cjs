@@ -8,7 +8,7 @@ function setup(){
  const document={addEventListener:(type,fn)=>(listeners[type]??=[]).push(fn),querySelectorAll:()=>[],querySelector:()=>null};
  const c=vm.createContext({document,AbortSignal,localStorage:{getItem:()=>null},navigator:{},setTimeout,clearTimeout,setInterval(){}});
  vm.runInContext(source,c);c.record=(path,body)=>calls.push({path,body:JSON.parse(JSON.stringify(body))});c.rendered=()=>renders++;
- vm.runInContext("state.cookieSession=true;state.page='downloads';state.tab='queue';state.snapshot={downloads:['a','b','c'].map((id,n)=>({id,name:id,state:'PAUSED',priority:0,order:n}))};api=async(path,body)=>record(path,body);refresh=async()=>{};render=rendered",c);
+ vm.runInContext("state.cookieSession=true;state.page='downloads';state.tab='queue';state.snapshot={downloads:['a','b','c'].map((id,n)=>({id,name:id,state:'QUEUED',priority:0,order:n}))};api=async(path,body)=>record(path,body);refresh=async()=>{};render=rendered",c);
  const row=id=>({dataset:{id},classList:{add(){},remove(){}}});
  const event=(id,top=false)=>({target:{closest:s=>s==='[data-queue-drop-top]'?(top?{}:null):s.includes('tr[data-id]')?row(id):null},dataTransfer:{setData(){}},preventDefault(){}});
  return {c,listeners,calls,event,get renders(){return renders}};
@@ -36,4 +36,19 @@ test('filtered group drag retains selected hidden rows in actual queue order',as
  vm.runInContext("state.query=''",x.c);
  await x.listeners.drop[0](x.event('a'));
  assert.deepEqual(x.calls,[{path:'queue/reorder',body:{ids:['b','c'],target:'a',after:false}}]);
+});
+
+test('Queue includes running transfers first and only eligible waiting rows',()=>{
+ const {c}=setup();
+ vm.runInContext(`state.snapshot.downloads=['PAUSED','FAILED','CANCELLED','COMPLETED','QUEUED','QUEUED','CONNECTING','DOWNLOADING','QUEUED'].map((state,i)=>({
+   id:String(i),name:'episode '+i,state,readyToStart:i===4||i===8,priority:i===8?1:0,order:i,speed:0
+ }))`,c);
+ const ids=tab=>vm.runInContext(`state.tab='${tab}';rows().map(r=>r.id).join(',')`,c);
+ assert.equal(ids('queue'),'6,7,8,4');
+ assert.equal(ids('active'),'6,7');
+ assert.equal(ids('completed'),'3');
+ assert.equal(ids('all'),'0,1,2,4,5,6,7,8,3');
+ vm.runInContext("state.snapshot.downloads[5].readyToStart=true;state.query='EPISODE 5'",c);
+ assert.equal(ids('queue'),'5');
+ assert.equal(ids('active'),'');
 });

@@ -23,6 +23,9 @@ object DownloadQueuePolicy {
         }
     }
 
+    fun readyToStart(download: Download, nowEpochMillis: Long): Boolean =
+        download.state == DownloadState.QUEUED && download.schedule?.isOpen(nowEpochMillis) != false
+
     fun select(
         downloads: List<Download>,
         maxConcurrent: Int,
@@ -36,8 +39,7 @@ object DownloadQueuePolicy {
         if (freeSlots == 0) return emptyList()
         return downloads
             .filter {
-                it.state == DownloadState.QUEUED && it.id !in occupying && it.id !in excludeIds &&
-                    (it.schedule?.isOpen(nowEpochMillis) != false)
+                readyToStart(it, nowEpochMillis) && it.id !in occupying && it.id !in excludeIds
             }
             .sortedWith(queueOrder)
             .take(freeSlots)
