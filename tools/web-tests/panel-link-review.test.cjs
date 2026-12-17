@@ -46,3 +46,22 @@ test('an expired apply clears the old success review and action but keeps the re
  assert.equal(vm.runInContext('removed',x.context),true);
  assert.equal(vm.runInContext('linkInput.value',x.context),'https://example.invalid/new');
 });
+
+test('existing download controls follow the phone and separate copy is reversible',async()=>{
+ const x=setup();
+ vm.runInContext(`
+   const choices=[{id:'one',name:'<file>',status:'Paused',actions:[{key:'Copy',label:'Separate copy'}]}];
+   api=async()=>({results:[{ready:true,choices,name:'file',size:10,line:1,lines:[0]}]});
+   document.querySelector('#http-review').querySelectorAll=()=>[];
+ `,x.context);
+ await vm.runInContext('reviewLinks()',x.context);
+ assert.match(x.output.innerHTML,/Separate copy/);
+ assert.match(x.output.innerHTML,/&lt;file&gt;/);
+ assert.doesNotMatch(x.output.innerHTML,/Resume|Open file/);
+ const copy=()=>vm.runInContext("existingChoice({dataset:{row:'0',choice:'0',key:'Copy'}})",x.context);
+ await copy();
+ assert.equal(vm.runInContext('state.linkDraft.copies[0][0]',x.context),'one');
+ await copy();
+ assert.equal(vm.runInContext('state.linkDraft.copies[0]',x.context),undefined);
+ assert.equal(x.input.value,'https://example.invalid/first');
+});

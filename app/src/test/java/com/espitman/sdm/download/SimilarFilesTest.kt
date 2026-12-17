@@ -66,7 +66,7 @@ class SimilarFilesTest {
                 return DownloadMetadataResult.Success(newFile)
             }
         }
-        val labels = checkSimilarFiles(listOf(newFile.url, newFile.url + "bad"), listOf(existing), retriever, available)
+        val labels = reviewSimilarFiles(listOf(newFile.url, newFile.url + "bad"), listOf(existing), retriever, available).mapNotNull { it.message }
         assertTrue(labels.first().contains("Possible match"))
         assertTrue(labels.last().contains("Could not check"))
     }

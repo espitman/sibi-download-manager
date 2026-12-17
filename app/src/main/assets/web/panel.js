@@ -462,7 +462,46 @@ async function pasteLinks() {
     scheduleLinkReview();
   } catch(error){if(input.isConnected&&$('#modal').open)toast('Paste links here with Ctrl+V or ⌘V');}
 }
+function duplicateControls(row) {
+  return (row.choices||[]).map((choice,index)=>
+    `<div class="duplicate-choice"><strong>${escapeText(choice.name)} · ${escapeText(choice.status)}</strong><div>${choice.actions.map(action=>
+      `<button type="button" class="plain" data-action="existing-choice" data-row="${row.line-1}" data-choice="${index}" data-key="${escapeText(action.key)}">${escapeText(action.label)}</button>`).join('')}</div></div>`).join('');
+}
+async function existingChoice(control) {
+  const input=$('#links'),draft=state.linkDraft;
+  if(!input||draft?.text!==input.value||state.httpSubmitting||state.existingPending)return;
+  const index=Number(control.dataset.row),row=draft.rows[index],choice=row.choices[control.dataset.choice];
+  const action=control.dataset.key;
+  if(action==='Copy'){
+    if(draft.copies[index])delete draft.copies[index];
+    else draft.copies[index]=row.choices.map(item=>item.id);
+    for(const button of $('#http-review').querySelectorAll(`[data-row="${index}"][data-key="Copy"]`))button.textContent=draft.copies[index]?'✓ Separate copy':'Separate copy';
+    return;
+  }
+  if(action==='View'){
+    if(!state.snapshot.downloads.some(item=>item.id===choice.id)){
+      $('#modal').close();
+      return showModal('Download details',`<h3>${escapeText(choice.name)}</h3><p>${escapeText(choice.status)}</p>`);
+    }
+    $('#modal').close();return openDetails(choice.id);
+  }
+  if(action==='Refresh'){
+    $('#modal').close();return showLinkRefresh(choice);
+  }
+  if(action!=='Skip'){
+    control.disabled=true;
+    state.existingPending=true;
+    try{await api('downloads/existing',{id:choice.id,action});}
+    finally{control.disabled=false;state.existingPending=false;}
+    if(action==='Open'||!input.isConnected||input.value!==draft.text)return;
+  }
+  input.value=draft.links.filter((_,i)=>!row.lines.includes(i)).join('\n');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  if(!input.value)$('#modal').close();
+}
 function scheduleLinkReview() {
+  state.linkDraft=null;
+  state.reviewScheduled=true;
   clearTimeout(state.linkReviewTimer);
   state.linkReviewTimer=setTimeout(()=>reviewLinks(),700);
 }
@@ -476,10 +515,12 @@ async function reviewLinks() {
   try {
     const result=await api('downloads/review',{links});
     if(!input.isConnected||input.value!==text||!output.isConnected||!$('#modal').open)return;
+    state.linkDraft={text,links,rows:result.results,copies:{}};
+    state.reviewScheduled=false;
     const summary=result.duplicates||result.invalid
       ? `<p class="muted">${result.unique} unique · ${result.duplicates} duplicate${result.duplicates===1?'':'s'} · ${result.invalid} invalid</p>`
       : '';
-    output.innerHTML=summary+result.results.filter(row=>!row.duplicate).map(row=>`<div class="http-review-row ${row.ready?'':'error'}"><span>${icon(row.ready?'check':'close')}</span><span>${row.ready?escapeText(row.name):`Line ${row.line}: ${escapeText(row.error)}`}${[row.history,row.similarity].filter(Boolean).map(label=>`<small> · ${escapeText(label)}</small>`).join("")}</span><span>${row.ready?size(row.size):'Unavailable'}</span></div>`).join('');
+    output.innerHTML=summary+result.results.filter(row=>!row.duplicate).map(row=>`<div class="http-review-row ${row.ready?'':'error'}"><span>${icon(row.ready?'check':'close')}</span><span>${row.ready?escapeText(row.name):`Line ${row.line}: ${escapeText(row.error)}`}${[row.history,row.similarity].filter(Boolean).map(label=>`<small> · ${escapeText(label)}</small>`).join("")}</span><span>${row.ready?size(row.size):'Unavailable'}</span></div>${duplicateControls(row)}`).join('');
   } catch(error){if(output.isConnected&&input.value===text&&$('#modal').open)output.textContent=error.message;}
   finally{state.reviewingLinks=false;if(state.reviewAgain){state.reviewAgain=false;scheduleLinkReview();}}
 }
@@ -496,6 +537,7 @@ function readSubmissionOptions() {
   return {schedule,speedLimit:limit?{value:limit,unit}:null};
 }
 function showAdd(mode='links') {
+  state.linkDraft=null;state.reviewScheduled=false;
   state.addMode=mode;state.addDestination=null;state.destinationListing=null;
   const form=mode==='links'?'<div class="links-label-row"><label for="links">Enter download links (one per line)</label>'+button('Paste','paste-links','clipboard')+'</div><textarea id="links" placeholder="https://example.com/file.zip"></textarea>'+addOptions(true)+'<div class="http-review-heading"><strong>Detected downloads</strong></div><div id="http-review" role="status"></div><div id="submit-results" role="status"></div>':`${mode==='magnet'?'<label for="torrent-link">Enter magnet link or torrent URL</label><textarea id="torrent-link" placeholder="magnet:?xt=urn:btih:…"></textarea>':''}<div class="torrent-drop">${icon('file')}<strong>Drag and drop a .torrent file here</strong><span>or click to choose a file</span>${button('Choose .torrent file','choose-torrent')}<input id="torrent-upload" type="file" accept=".torrent,application/x-bittorrent" hidden></div><div class="banner"><span>Torrent files are processed on your phone.<br><small>Select content before downloading.</small></span></div><p id="torrent-error" class="error" role="alert"></p><div id="torrent-progress" role="status"></div>`;
   showModal('Add downloads',addTabs(mode)+form,mode==='links'?button('Add downloads','submit-links','plus','primary'):mode==='magnet'?button('Resolve metadata','resolve-torrent','link','primary'):'');
@@ -764,6 +806,7 @@ async function command(action,ids,confirmed=false) {
 
 function showModal(title,content,footer='',dismissLabel='Cancel') {closeFileMenu();$('#modal').classList.remove('preview-dialog','rename-folder-dialog','phone-folder-dialog','settings-reset-dialog','folder-move-dialog','schedule-dialog','link-refresh-dialog','checksum-dialog');$('#modal').innerHTML=`<header><h2>${title==='Schedule download'?icon('clock'):title==='Individual speed limit'?icon('speed'):title==='Refresh download link'?icon('link'):''}${title}</h2><button class="plain" data-action="close-modal" aria-label="Close dialog">${icon('close')}</button></header><div class="dialog-body">${content}</div><footer>${button(dismissLabel,'close-modal')}${footer}</footer>`;$('#modal').showModal();}
 async function act(action,control=null) {
+  if(action==='existing-choice')return existingChoice(control);
   if(action==='copy-panel-address'){await copyText(location.origin);return toast('Panel address copied');}
   if(action==='show-revoke-all')return showBrowserRevocation('all');
   if(action==='confirm-browser-revoke'){const id=state.revokeBrowser;await api('revoke',{id});$('#modal').close();await refresh();if(authorized())await loadApprovedBrowsers();return;}
@@ -1001,6 +1044,19 @@ async function act(action,control=null) {
     const links=input.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
     if(!links.length)throw new Error('Enter at least one link');
     const body={links,folder:state.addDestination?.id||'',startNow:document.querySelector('[name="add-start"]:checked').value==='now'};
+    if(state.reviewScheduled){
+      clearTimeout(state.linkReviewTimer);
+      if(state.reviewingLinks)return;
+      await reviewLinks();
+      if(state.reviewScheduled||!input.isConnected||!$('#modal').open)return;
+    }
+    const draft=state.linkDraft;
+    if(draft?.text===input.value) {
+      if(draft.rows.some((row,i)=>row.choices?.length&&!draft.copies[i])) {
+        output.textContent='Choose Skip or Separate copy before adding';return;
+      }
+      body.copies=draft.copies;
+    }
     Object.assign(body,readSubmissionOptions());
     const signature=JSON.stringify(body);
     if(state.httpSubmission?.signature!==signature)state.httpSubmission={signature,key:Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')};
@@ -1013,6 +1069,7 @@ async function act(action,control=null) {
       state.httpSubmission=null;
       // Keep one editable copy of each failure, even when its URL was repeated.
       input.value=result.retryLines.map(index=>links[index]).join('\n');
+      if(input.value&&$('#http-review'))scheduleLinkReview();
       output.textContent=result.results.map((r,index)=>r.duplicate?`Line ${index+1}: Duplicate skipped`:r.accepted===true?`Added ${r.name}`:`Line ${index+1}: ${r.error||'Could not add this link'}`).join('\n');
       if(!input.value.trim() && input.isConnected && $('#links')===input) {
         $('#modal').close();

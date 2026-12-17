@@ -66,16 +66,19 @@ internal fun similarFile(
     return best
 }
 
-internal suspend fun checkSimilarFiles(
+internal data class SimilarityReview(val url: String, val match: SimilarFile?, val message: String?)
+
+internal suspend fun reviewSimilarFiles(
     urls: List<String>, records: List<Download>, retriever: DownloadMetadataRetriever, probe: CompletedFileProbe,
-): List<String> = coroutineScope {
+): List<SimilarityReview> = coroutineScope {
     val slots = Semaphore(4)
     urls.mapIndexed { index, url ->
         async {
             slots.withPermit {
+                var match: SimilarFile? = null
                 val label = try {
                     when (val result = retriever.retrieve(url)) {
-                        is DownloadMetadataResult.Success -> similarFile(result.metadata, records, probe)?.label
+                        is DownloadMetadataResult.Success -> similarFile(result.metadata, records, probe).also { match = it }?.label
                         is DownloadMetadataResult.Failure -> "Could not check this link"
                     }
                 } catch (cancelled: CancellationException) {
@@ -83,8 +86,8 @@ internal suspend fun checkSimilarFiles(
                 } catch (_: Exception) {
                     "Could not check this link"
                 }
-                if (label != null && urls.size > 1) "Link ${index + 1} · $label" else label
+                SimilarityReview(url, match, if (label != null && urls.size > 1) "Link ${index + 1} · $label" else label)
             }
         }
-    }.awaitAll().filterNotNull().ifEmpty { listOf("No similar files found") }
+    }.awaitAll()
 }

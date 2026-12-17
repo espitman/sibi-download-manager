@@ -21,9 +21,16 @@ class WebHttpReviewTest {
         for (readable in listOf(true, false)) {
             val probe = com.espitman.sdm.storage.CompletedFileProbe { readable }
             val records = listOf(record)
-            val expected = com.espitman.sdm.download.checkSimilarFiles(listOf(metadata.url), records, retriever, probe)
+            val expected = com.espitman.sdm.download.reviewSimilarFiles(listOf(metadata.url), records, retriever, probe).mapNotNull { it.message }
             val row = WebHttpReview.inspect(listOf(metadata.url), retriever, records, probe)
                 .getJSONArray("results").getJSONObject(0)
+            val choice = row.getJSONArray("choices").getJSONObject(0)
+            assertEquals(record.id, choice.getString("id"))
+            val actions = choice.getJSONArray("actions")
+            val keys = (0 until actions.length()).map { actions.getJSONObject(it).getString("key") }
+            assertEquals(readable, "Open" in keys)
+            assertTrue(keys.containsAll(listOf("View", "Copy", "Skip")))
+            assertFalse("Resume" in keys)
             assertEquals(expected.single(), row.getString("similarity"))
             assertEquals(!readable, expected.single().contains("unavailable"))
             assertTrue(row.getBoolean("ready"))

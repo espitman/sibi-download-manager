@@ -34,7 +34,6 @@ import com.espitman.sdm.domain.DownloadUrl
 import com.espitman.sdm.domain.DownloadSchedule
 import androidx.compose.ui.platform.LocalContext
 import com.espitman.sdm.data.AppRepositories
-import com.espitman.sdm.domain.historyLabel
 import com.espitman.sdm.domain.matchDownloadHistory
 import com.espitman.sdm.network.BrowserRequestContextRegistry
 import com.espitman.sdm.download.DownloadSubmissionCoordinator
@@ -51,6 +50,7 @@ import com.espitman.sdm.storage.*
 @Composable
 internal fun AddDownloadSheet(
     onDismiss: () -> Unit,
+    onViewDownload: (String) -> Unit = {},
     initialUrl: String = "",
     suggestedFileName: String? = null,
     requestContext: ScopedRequestContext? = null,
@@ -93,14 +93,17 @@ internal fun AddDownloadSheet(
     val records by AppRepositories.downloads(context).downloads.collectAsState()
     var checkNumber by remember(url) { mutableIntStateOf(0) }
     var checking by remember(url) { mutableStateOf(false) }
-    var similarity by remember(url) { mutableStateOf(emptyList<String>()) }
+    var similarity by remember(url) { mutableStateOf(emptyList<com.espitman.sdm.download.SimilarityReview>()) }
+    var copies by remember(selectedContext != null) { mutableStateOf(emptyMap<String, Set<String>>()) }
+    var replacement by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var acting by remember { mutableStateOf(false) }
     LaunchedEffect(url, checkNumber) {
         if (checkNumber == 0 || requestContext != null) return@LaunchedEffect
         checking = true
         similarity = emptyList()
         try {
             similarity = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                com.espitman.sdm.download.checkSimilarFiles(
+                com.espitman.sdm.download.reviewSimilarFiles(
                     parsedLinks.urls, records, AppRepositories.metadataRetriever(),
                     com.espitman.sdm.storage.ContentResolverCompletedFileProbe(context),
                 )
@@ -109,13 +112,25 @@ internal fun AddDownloadSheet(
             checking = false
         }
     }
-    val history by produceState("", parsedLinks.urls, records, selectedContext != null) {
-        value = ""
+    val matchState = records.map { listOf(it.id, it.url, it.sourceKey, it.state, it.fileName, it.destinationPath, it.schedule, it.error) }
+    val choices by produceState<Map<String, List<DuplicateChoice>>?>(null, parsedLinks.urls, matchState, selectedContext != null, similarity) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val matches = matchDownloadHistory(parsedLinks.urls, records, selectedContext != null) {
+            val matches = matchDownloadHistory(parsedLinks.urls, records, singleUrl != null && selectedContext != null) {
                 BrowserRequestContextRegistry.get(it) != null
             }
-            parsedLinks.urls.flatMap { matches[it].orEmpty() }.historyLabel()
+            val probe = com.espitman.sdm.storage.ContentResolverCompletedFileProbe(context)
+            parsedLinks.urls.associateWith { link ->
+                duplicateChoices(records, matches[link].orEmpty(), similarity.find { it.url == link }?.match, probe)
+            }
+        }
+    }
+    val needsDecision = choices?.any { (link, matches) ->
+        link in parsedLinks.urls && matches.any { it.id !in copies[link].orEmpty() }
+    } == true
+    val canSubmit = !isSubmitting && !checkingFolder && !acting && !checking && !needsDecision && choices != null
+    replacement?.let { (id, link) ->
+        records.find { it.id == id }?.let { record ->
+            RefreshDownloadLinksSheet(listOf(record), { replacement = null }, onToast, initialUrl = link)
         }
     }
     val fileName = if (singleUrl == null) {
@@ -134,13 +149,26 @@ internal fun AddDownloadSheet(
         submissionJob?.cancel()
         sheetHost.dismissThen(onDismiss)
     }
-    fun applyUrl(value: String) {
+    fun applyUrl(value: String, preserveCopies: Boolean = false) {
         if (isSubmitting) return
+        if (!preserveCopies) copies = emptyMap()
         url = value
         urlError = null
     }
     suspend fun processBatch(input: String, startNow: Boolean) {
         val links = parseDownloadLinks(input)
+        val current = AppRepositories.downloads(context)
+        current.awaitInitialized()
+        val conflicts = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            matchDownloadHistory(links.urls, current.downloads.value, links.urls.size == 1 && selectedContext != null) {
+                BrowserRequestContextRegistry.get(it) != null
+            }
+        }
+        if (conflicts.any { (link, matches) -> requiresCopyDecision(matches, copies[link].orEmpty()) }) {
+            isSubmitting = false
+            urlError = "Choose Skip or Separate copy before adding"
+            return
+        }
         submissionJob = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
         submittingTotal = links.urls.size
         submittedCount = 0
@@ -255,7 +283,7 @@ internal fun AddDownloadSheet(
                         Text("Download link or magnet URI", color = SdmMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = .4.sp)
                         Spacer(Modifier.height(8.dp))
                         BasicTextField(
-                            value = url, onValueChange = ::applyUrl,
+                            value = url, onValueChange = { applyUrl(it) },
                             enabled = !isSubmitting,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = SdmText, fontSize = 12.sp, lineHeight = 17.4.sp),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -269,15 +297,47 @@ internal fun AddDownloadSheet(
                             decorationBox = { inner -> Box { if (url.isEmpty()) Text("Paste one download URL per line", color = SdmMuted, fontSize = 12.sp); inner() } },
                         )
                         Row(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            FieldTool("Paste", SdmIcons.Paste, enabled = !isSubmitting) { clipboard.getText()?.text?.let(::applyUrl) }
+                            FieldTool("Paste", SdmIcons.Paste, enabled = !isSubmitting) { clipboard.getText()?.text?.let { applyUrl(it) } }
                             FieldTool("Clear", SdmIcons.Close, enabled = !isSubmitting) { applyUrl("") }
                             if (requestContext == null && parsedLinks.urls.isNotEmpty()) {
                                 FieldTool(if (checking) "Checking…" else "Check similar files", SdmIcons.Search,
                                     enabled = !checking && !isSubmitting) { checkNumber++ }
                             }
                         }
-                        similarity.forEach { message ->
+                        val messages = similarity.mapNotNull { it.message }
+                        if (similarity.isNotEmpty() && messages.isEmpty())
+                            Text("No similar files found", color = SdmMuted, fontSize = 10.sp)
+                        messages.forEach { message ->
                             Text(message, color = SdmGoldHigh, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+                        }
+                        parsedLinks.urls.forEachIndexed { index, link ->
+                            choices?.get(link).orEmpty().forEach { match ->
+                                val prefix = if (parsedLinks.urls.size > 1) "Link ${index + 1} · " else ""
+                                DuplicateRow(match, prefix, match.id in copies[link].orEmpty(), !isSubmitting && !acting) { action ->
+                                    urlError = null
+                                    when (action) {
+                                        DuplicateAction.Skip -> applyUrl(withoutDuplicate(url, link), preserveCopies = true)
+                                        DuplicateAction.Copy -> copies = if (link in copies) copies - link else
+                                            copies + (link to choices?.get(link).orEmpty().map { it.id }.toSet())
+                                        DuplicateAction.View -> sheetHost.dismissThen { onDismiss(); onViewDownload(match.id) }
+                                        DuplicateAction.Refresh -> replacement = match.id to ""
+                                        else -> scope.launch {
+                                            acting = true
+                                            try {
+                                                runExistingAction(context, match.id, action)
+                                                if (action == DuplicateAction.Resume) {
+                                                    val remaining = withoutDuplicate(url, link)
+                                                    if (remaining.isBlank()) dismissAnimated() else applyUrl(remaining, preserveCopies = true)
+                                                }
+                                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                throw cancelled
+                                            } catch (error: Exception) {
+                                                urlError = error.message ?: "Action unavailable"
+                                            } finally { acting = false }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         urlError?.let {
                             Text(
@@ -300,8 +360,6 @@ internal fun AddDownloadSheet(
                                     val summary = if (parsedLinks.duplicates > 0 || parsedLinks.invalidLines.isNotEmpty()) {
                                         "${parsedLinks.urls.size} unique · ${parsedLinks.duplicates} duplicate${if (parsedLinks.duplicates == 1) "" else "s"} · ${parsedLinks.invalidLines.size} invalid"
                                     } else fileType
-                                    if (history.isNotEmpty()) Text(history, color = SdmGoldHigh,
-                                        fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     Text(summary, color = SdmMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
                                 }
                             }
@@ -330,10 +388,10 @@ internal fun AddDownloadSheet(
                     }
                     if (requestContext != null) BrowserSessionConsent(useBrowserSession, retainBrowserSession, requestContext.isPrivate, !isSubmitting, { useBrowserSession = it }, { retainBrowserSession = it })
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(contentPadding = PaddingValues(horizontal = 8.dp), onClick = { submit(startNow = false) }, enabled = !isSubmitting && !checkingFolder, colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = SdmMuted), shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, SdmLine), modifier = Modifier.weight(.58f).height(48.dp)) {
+                        Button(contentPadding = PaddingValues(horizontal = 8.dp), onClick = { submit(startNow = false) }, enabled = canSubmit, colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = SdmMuted), shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, SdmLine), modifier = Modifier.weight(.58f).height(48.dp)) {
                             Text(if (isSubmitting) "$submittedCount/$submittingTotal" else if (parsedLinks.urls.size > 1) "Queue ${parsedLinks.urls.size}" else "Queue", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
-                        Button(onClick = { submit(startNow = true) }, enabled = url.isNotBlank() && !isSubmitting && !checkingFolder, colors = ButtonDefaults.buttonColors(containerColor = SdmGold, contentColor = Color(0xFF080808)), shape = RoundedCornerShape(15.dp), modifier = Modifier.weight(1.2f).height(48.dp)) {
+                        Button(onClick = { submit(startNow = true) }, enabled = url.isNotBlank() && canSubmit, colors = ButtonDefaults.buttonColors(containerColor = SdmGold, contentColor = Color(0xFF080808)), shape = RoundedCornerShape(15.dp), modifier = Modifier.weight(1.2f).height(48.dp)) {
                             Icon(SdmIcons.Download, null, modifier = Modifier.size(21.dp))
                             Spacer(Modifier.width(9.dp))
                             Text(if (schedule != null) "Add scheduled" else if (parsedLinks.urls.size > 1) "Download ${parsedLinks.urls.size}" else "Download", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
@@ -447,6 +505,23 @@ private fun FolderChoice(
                     saving = save
                     picker.launch(selected?.let(android.net.Uri::parse))
                 }.padding(14.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DuplicateRow(match: DuplicateChoice, prefix: String, copy: Boolean, enabled: Boolean, onAction: (DuplicateAction) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).background(SdmSurface, RoundedCornerShape(12.dp)).padding(10.dp)) {
+        Text("${prefix}In history · ${match.status}", color = SdmGoldHigh, fontSize = 11.sp)
+        Text(match.name, color = SdmText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            match.actions.forEach { action ->
+                val selected = action == DuplicateAction.Copy && copy
+                Text(if (selected) "✓ Separate copy" else action.label,
+                    color = if (selected) SdmGoldHigh else SdmText, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable(enabled = enabled) { onAction(action) }.padding(vertical = 10.dp))
             }
         }
     }

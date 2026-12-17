@@ -310,6 +310,11 @@ class WebAppBridge(context: Context) {
                 val download = repository.get(id) ?: return WebRouter.json(404, JSONObject().put("error", "File not found"))
                 WebFiles(context).stream(download, index, operation == "preview", request.headers["range"], browser)
             }
+            request.method == "POST" && request.path == "/api/downloads/existing" -> {
+                val body = WebRouter.body(request)
+                runExistingAction(context, body.getString("id"), DuplicateAction.valueOf(body.getString("action")))
+                WebRouter.json(value = JSONObject().put("accepted", true))
+            }
             request.method == "POST" && request.path == "/api/downloads/review" -> {
                 val array = WebRouter.body(request).getJSONArray("links")
                 require(array.length() in 1..100) { "Add between 1 and 100 links" }
@@ -339,11 +344,22 @@ class WebAppBridge(context: Context) {
                 }
                 val results = JSONArray()
                 // Each link has its own result: one failed probe does not discard other links.
-                for (entry in com.espitman.sdm.domain.classifyDownloadLinks(urls)) {
+                val entries = com.espitman.sdm.domain.classifyDownloadLinks(urls)
+                val history = com.espitman.sdm.domain.matchDownloadHistory(
+                    entries.mapNotNull { it.url }, repository.downloads.value, false,
+                ) { com.espitman.sdm.network.BrowserRequestContextRegistry.get(it) != null }
+                val copies = body.optJSONObject("copies")
+                for ((index, entry) in entries.withIndex()) {
                     val url = entry.url
                     if (entry.duplicate || url == null) {
                         results.put(if (entry.duplicate) JSONObject().put("duplicate", true)
                             else JSONObject().put("error", "Invalid download URL"))
+                        continue
+                    }
+                    val approved = copies?.optJSONArray(index.toString())
+                    val copyIds = approved?.let { array -> (0 until array.length()).map { array.getString(it) }.toSet() }.orEmpty()
+                    if (requiresCopyDecision(history[url].orEmpty(), copyIds)) {
+                        results.put(JSONObject().put("error", "Choose Skip or Separate copy before adding"))
                         continue
                     }
                     when (val result = AppRepositories.submissionCoordinator(context).submit(url, body.optBoolean("startNow", true),

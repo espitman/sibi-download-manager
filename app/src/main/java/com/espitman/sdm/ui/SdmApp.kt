@@ -289,6 +289,10 @@ fun SdmApp(
     torrentLink?.let { initial -> TorrentAddSheet(initial, { torrentLink = null; browserDownloadRequest = null }, { toastMessage = it; toastSequence++ }, browserDownloadRequest?.requestContext) }
     if (showAddDownload) {
         AddDownloadSheet(
+            onViewDownload = { id ->
+                destination = Destination.Downloads
+                selectedDownloadId = id
+            },
             onDismiss = {
                 showAddDownload = false
                 browserDownloadRequest = null

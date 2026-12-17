@@ -33,10 +33,11 @@ internal object WebHttpReview {
                 if (entry.duplicate) return@withPermit row.put("duplicate", true)
                 val url = entry.url ?: return@withPermit row.put("ready", false).put("error", "Invalid download URL")
                 row.put("history", history[url].orEmpty().historyLabel())
+                var similar: com.espitman.sdm.download.SimilarFile? = null
                 try {
                     when (val result = retriever.retrieve(url)) {
                         is DownloadMetadataResult.Success -> row.put("ready", true)
-                            .put("similarity", com.espitman.sdm.download.similarFile(result.metadata, records, probe)?.label)
+                            .put("similarity", com.espitman.sdm.download.similarFile(result.metadata, records, probe).also { similar = it }?.label)
                             .put("name", result.metadata.suggestedFilename)
                             .put("size", result.metadata.contentLength ?: JSONObject.NULL)
                         is DownloadMetadataResult.Failure -> row.put("ready", false)
@@ -45,6 +46,16 @@ internal object WebHttpReview {
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) { row.put("ready", false).put("error",
                     ErrorReportSanitizer.sanitize(failure.message, 160).ifBlank { "Could not inspect this link" }) }
+                val choices = com.espitman.sdm.ui.duplicateChoices(records, history[url].orEmpty(), similar, probe)
+                if (choices.isNotEmpty()) {
+                    row.put("choices", JSONArray(choices.map { choice ->
+                        JSONObject().put("id", choice.id).put("name", choice.name).put("status", choice.status)
+                            .put("actions", JSONArray(choice.actions.map { action ->
+                                JSONObject().put("key", action.name).put("label", action.label)
+                            }))
+                    }))
+                    row.put("lines", JSONArray(entries.indices.filter { entries[it].url == url }))
+                }
                 row
             }
         } }.awaitAll()
