@@ -59,7 +59,9 @@ internal object WebHttpReview {
                 row
             }
         } }.awaitAll()
+        val skip = com.espitman.sdm.domain.duplicateSkipPlan(entries, history)
         JSONObject().put("results", JSONArray(results))
+            .put("skipPlan", skip?.let { JSONObject().put("keep", JSONArray(it.keep)).put("preview", it.preview).put("summary", it.summary) })
             .put("unique", entries.count { it.url != null && !it.duplicate })
             .put("duplicates", entries.count { it.duplicate })
             .put("invalid", entries.count { it.url == null })

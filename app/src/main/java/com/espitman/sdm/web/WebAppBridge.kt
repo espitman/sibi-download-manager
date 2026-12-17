@@ -7,6 +7,7 @@ import com.espitman.sdm.data.settings.automaticRetry
 import com.espitman.sdm.download.DownloadTransferService
 import com.espitman.sdm.download.HttpConnectionTelemetry
 import com.espitman.sdm.domain.DownloadState
+import com.espitman.sdm.domain.requiresCopyDecision
 import com.espitman.sdm.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -364,7 +365,8 @@ class WebAppBridge(context: Context) {
                     }
                     when (val result = AppRepositories.submissionCoordinator(context).submit(url, body.optBoolean("startNow", true),
                         deferUntilResumed = !body.optBoolean("startNow", true),
-                        destinationAllocatorOverride = destination, schedule = schedule, speedLimitBytesPerSecond = limit)) {
+                        destinationAllocatorOverride = destination, schedule = schedule, speedLimitBytesPerSecond = limit,
+                        approvedCopyIds = copyIds)) {
                         is com.espitman.sdm.download.SubmissionResult.Success -> results.put(JSONObject()
                             .put("id", result.download.id).put("name", result.download.fileName).put("accepted", true))
                         is com.espitman.sdm.download.SubmissionResult.Failure -> results.put(JSONObject().put("error", result.message))

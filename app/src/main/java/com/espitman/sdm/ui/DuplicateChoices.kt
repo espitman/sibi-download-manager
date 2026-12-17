@@ -41,9 +41,6 @@ internal fun duplicateChoices(
     }
 }
 
-internal fun requiresCopyDecision(history: List<HistoryMatch>, approved: Set<String>): Boolean =
-    history.any { it.id !in approved }
-
 internal fun withoutDuplicate(input: String, target: String): String =
     input.lines().filterNot { classifyDownloadLinks(listOf(it)).single().url == target }.joinToString("\n").trim()
 

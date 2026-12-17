@@ -7,6 +7,8 @@ import com.espitman.sdm.domain.DownloadSchedule
 import com.espitman.sdm.domain.DownloadUrl
 import com.espitman.sdm.domain.DownloadUrlResult
 import com.espitman.sdm.domain.ErrorReportSanitizer
+import com.espitman.sdm.domain.matchDownloadHistory
+import com.espitman.sdm.domain.requiresCopyDecision
 import com.espitman.sdm.network.DownloadMetadata
 import com.espitman.sdm.network.DownloadMetadataResult
 import com.espitman.sdm.network.DownloadMetadataRetriever
@@ -65,7 +67,7 @@ class DownloadSubmissionCoordinator(
 
     private data class SubmissionKey(
         val url: String, val startNow: Boolean, val schedule: DownloadSchedule?, val limit: Long?,
-        val held: Boolean, val allocator: Identity, val session: Identity,
+        val held: Boolean, val allocator: Identity, val session: Identity, val approvedCopyIds: Set<String>,
     )
 
     private val inFlightSubmissions = mutableMapOf<SubmissionKey, Deferred<SubmissionResult>>()
@@ -78,6 +80,7 @@ class DownloadSubmissionCoordinator(
         deferUntilResumed: Boolean = false,
         destinationAllocatorOverride: DestinationAllocator? = null,
         speedLimitBytesPerSecond: Long? = null,
+        approvedCopyIds: Set<String> = emptySet(),
     ): SubmissionResult {
         require(speedLimitBytesPerSecond == null || speedLimitBytesPerSecond > 0) { "Enter a positive speed limit" }
         val trimmedUrl = url.trim()
@@ -89,7 +92,7 @@ class DownloadSubmissionCoordinator(
         }
 
         val dedupeKey = SubmissionKey(validatedUrl, startNow, schedule, speedLimitBytesPerSecond,
-            deferUntilResumed, Identity(destinationAllocatorOverride), Identity(requestContext))
+            deferUntilResumed, Identity(destinationAllocatorOverride), Identity(requestContext), approvedCopyIds.toSet())
         return coroutineScope {
             var myDeferred: Deferred<SubmissionResult>? = null
             var isLeader = false
@@ -101,7 +104,7 @@ class DownloadSubmissionCoordinator(
                     isLeader = false
                 } else {
                     val newDeferred = async {
-                        performSubmission(validatedUrl, requestContext, schedule, deferUntilResumed, destinationAllocatorOverride, speedLimitBytesPerSecond)
+                        performSubmission(validatedUrl, requestContext, schedule, deferUntilResumed, destinationAllocatorOverride, speedLimitBytesPerSecond, dedupeKey.approvedCopyIds)
                     }
                     inFlightSubmissions[dedupeKey] = newDeferred
                     myDeferred = newDeferred
@@ -128,6 +131,7 @@ class DownloadSubmissionCoordinator(
         deferUntilResumed: Boolean,
         destinationAllocatorOverride: DestinationAllocator?,
         speedLimitBytesPerSecond: Long?,
+        approvedCopyIds: Set<String>,
     ): SubmissionResult {
         // 1. Retrieve metadata
         val metadataResult = try {
@@ -152,6 +156,19 @@ class DownloadSubmissionCoordinator(
 
         return com.espitman.sdm.storage.FolderMutationGate.mutex.withLock {
             if (com.espitman.sdm.storage.FolderRenameCoordinator.operationPending) return@withLock SubmissionResult.Failure("Finish folder access in Settings before adding downloads.")
+            // All HTTP submissions hold this gate through insert and publication of the new record.
+            // A second caller may have finished its metadata request with different queue options.
+            if (requestContext == null) {
+                repository.awaitInitialized()
+                val matches = withContext(Dispatchers.IO) {
+                    matchDownloadHistory(listOf(validatedUrl), repository.downloads.value, false) {
+                        BrowserRequestContextRegistry.get(it) != null
+                    }[validatedUrl].orEmpty()
+                }
+                if (requiresCopyDecision(matches, approvedCopyIds)) {
+                    return@withLock SubmissionResult.Failure("Already added. Choose Skip or Separate copy.")
+                }
+            }
             // 2. Determine target directory and atomically reserve .part file
             var reservedTempFile: File? = null
             var persistedDownloadId: String? = null

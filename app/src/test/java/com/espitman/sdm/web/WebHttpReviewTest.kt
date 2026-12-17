@@ -7,6 +7,25 @@ import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
 class WebHttpReviewTest {
+    @Test fun skipPreviewUsesExactHistoryEvenWhenTheMetadataProbeFails() = runBlocking {
+        val existing = com.espitman.sdm.domain.Download(
+            id = "old", url = "https://example.org/a", fileName = "a.bin",
+            state = com.espitman.sdm.domain.DownloadState.PAUSED, createdAtEpochMillis = 1,
+        )
+        val links = listOf(existing.url, "invalid", "https://example.org/b", existing.url)
+        val offline = object : DownloadMetadataRetriever {
+            override suspend fun retrieve(url: String): DownloadMetadataResult = throw java.io.IOException()
+        }
+        val result = WebHttpReview.inspect(links, offline, listOf(existing))
+        val plan = result.getJSONObject("skipPlan")
+        val kept = plan.getJSONArray("keep")
+        assertEquals(listOf(1, 2), (0 until kept.length()).map { kept.getInt(it) })
+        assertEquals("2 to skip · 1 remaining · 1 invalid", plan.getString("preview"))
+        assertEquals("2 skipped · 1 remaining · 1 invalid", plan.getString("summary"))
+        assertFalse(result.getJSONArray("results").getJSONObject(2).getBoolean("ready"))
+    }
+
+
     @Test fun panelReceivesTheAppVerdictEvenWhenStorageGoesAway() = runBlocking {
         val record = com.espitman.sdm.domain.Download(
             id = "previous", url = "https://example.org/old", fileName = "old.bin",

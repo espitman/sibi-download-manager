@@ -499,7 +499,25 @@ async function existingChoice(control) {
   input.dispatchEvent(new Event('input',{bubbles:true}));
   if(!input.value)$('#modal').close();
 }
+function applyDuplicatePreview(undo) {
+  const input=$('#links'),draft=state.linkDraft,notice=$('#skip-result');
+  if(!input||!notice||state.httpSubmitting||state.existingPending)return;
+  if(undo) {
+    if(!state.skipUndo||input.value!==state.skipUndo.after)return;
+    input.value=state.skipUndo.before;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    return;
+  }
+  if(!draft?.skipPlan||input.value!==draft.text)return;
+  const plan=draft.skipPlan;
+  input.value=plan.keep.map(index=>draft.links[index]).join('\n');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  state.skipUndo={before:draft.text,after:input.value};
+  notice.innerHTML=`<span>${escapeText(plan.summary)}</span> ${button('Undo','undo-skip-duplicates','','plain')}`;
+}
 function scheduleLinkReview() {
+  state.skipUndo=null;
+  const notice=$('#skip-result');if(notice)notice.textContent='';
   state.linkDraft=null;
   state.reviewScheduled=true;
   clearTimeout(state.linkReviewTimer);
@@ -515,12 +533,13 @@ async function reviewLinks() {
   try {
     const result=await api('downloads/review',{links});
     if(!input.isConnected||input.value!==text||!output.isConnected||!$('#modal').open)return;
-    state.linkDraft={text,links,rows:result.results,copies:{}};
+    state.linkDraft={text,links,rows:result.results,copies:{},skipPlan:result.skipPlan};
     state.reviewScheduled=false;
     const summary=result.duplicates||result.invalid
       ? `<p class="muted">${result.unique} unique · ${result.duplicates} duplicate${result.duplicates===1?'':'s'} · ${result.invalid} invalid</p>`
       : '';
-    output.innerHTML=summary+result.results.filter(row=>!row.duplicate).map(row=>`<div class="http-review-row ${row.ready?'':'error'}"><span>${icon(row.ready?'check':'close')}</span><span>${row.ready?escapeText(row.name):`Line ${row.line}: ${escapeText(row.error)}`}${[row.history,row.similarity].filter(Boolean).map(label=>`<small> · ${escapeText(label)}</small>`).join("")}</span><span>${row.ready?size(row.size):'Unavailable'}</span></div>${duplicateControls(row)}`).join('');
+    const skip=result.skipPlan?`<div class="http-review-heading"><span>${escapeText(result.skipPlan.preview)}</span>${button('Skip all duplicates','skip-duplicates','','plain')}</div>`:'';
+    output.innerHTML=skip+summary+result.results.filter(row=>!row.duplicate).map(row=>`<div class="http-review-row ${row.ready?'':'error'}"><span>${icon(row.ready?'check':'close')}</span><span>${row.ready?escapeText(row.name):`Line ${row.line}: ${escapeText(row.error)}`}${[row.history,row.similarity].filter(Boolean).map(label=>`<small> · ${escapeText(label)}</small>`).join("")}</span><span>${row.ready?size(row.size):'Unavailable'}</span></div>${duplicateControls(row)}`).join('');
   } catch(error){if(output.isConnected&&input.value===text&&$('#modal').open)output.textContent=error.message;}
   finally{state.reviewingLinks=false;if(state.reviewAgain){state.reviewAgain=false;scheduleLinkReview();}}
 }
@@ -537,9 +556,9 @@ function readSubmissionOptions() {
   return {schedule,speedLimit:limit?{value:limit,unit}:null};
 }
 function showAdd(mode='links') {
-  state.linkDraft=null;state.reviewScheduled=false;
+  state.linkDraft=null;state.reviewScheduled=false;state.skipUndo=null;
   state.addMode=mode;state.addDestination=null;state.destinationListing=null;
-  const form=mode==='links'?'<div class="links-label-row"><label for="links">Enter download links (one per line)</label>'+button('Paste','paste-links','clipboard')+'</div><textarea id="links" placeholder="https://example.com/file.zip"></textarea>'+addOptions(true)+'<div class="http-review-heading"><strong>Detected downloads</strong></div><div id="http-review" role="status"></div><div id="submit-results" role="status"></div>':`${mode==='magnet'?'<label for="torrent-link">Enter magnet link or torrent URL</label><textarea id="torrent-link" placeholder="magnet:?xt=urn:btih:…"></textarea>':''}<div class="torrent-drop">${icon('file')}<strong>Drag and drop a .torrent file here</strong><span>or click to choose a file</span>${button('Choose .torrent file','choose-torrent')}<input id="torrent-upload" type="file" accept=".torrent,application/x-bittorrent" hidden></div><div class="banner"><span>Torrent files are processed on your phone.<br><small>Select content before downloading.</small></span></div><p id="torrent-error" class="error" role="alert"></p><div id="torrent-progress" role="status"></div>`;
+  const form=mode==='links'?'<div class="links-label-row"><label for="links">Enter download links (one per line)</label>'+button('Paste','paste-links','clipboard')+'</div><textarea id="links" placeholder="https://example.com/file.zip"></textarea>'+addOptions(true)+'<div class="http-review-heading"><strong>Detected downloads</strong></div><div id="skip-result" role="status"></div><div id="http-review" role="status"></div><div id="submit-results" role="status"></div>':`${mode==='magnet'?'<label for="torrent-link">Enter magnet link or torrent URL</label><textarea id="torrent-link" placeholder="magnet:?xt=urn:btih:…"></textarea>':''}<div class="torrent-drop">${icon('file')}<strong>Drag and drop a .torrent file here</strong><span>or click to choose a file</span>${button('Choose .torrent file','choose-torrent')}<input id="torrent-upload" type="file" accept=".torrent,application/x-bittorrent" hidden></div><div class="banner"><span>Torrent files are processed on your phone.<br><small>Select content before downloading.</small></span></div><p id="torrent-error" class="error" role="alert"></p><div id="torrent-progress" role="status"></div>`;
   showModal('Add downloads',addTabs(mode)+form,mode==='links'?button('Add downloads','submit-links','plus','primary'):mode==='magnet'?button('Resolve metadata','resolve-torrent','link','primary'):'');
 }
 async function cancelTorrentDraft() {
@@ -806,6 +825,7 @@ async function command(action,ids,confirmed=false) {
 
 function showModal(title,content,footer='',dismissLabel='Cancel') {closeFileMenu();$('#modal').classList.remove('preview-dialog','rename-folder-dialog','phone-folder-dialog','settings-reset-dialog','folder-move-dialog','schedule-dialog','link-refresh-dialog','checksum-dialog');$('#modal').innerHTML=`<header><h2>${title==='Schedule download'?icon('clock'):title==='Individual speed limit'?icon('speed'):title==='Refresh download link'?icon('link'):''}${title}</h2><button class="plain" data-action="close-modal" aria-label="Close dialog">${icon('close')}</button></header><div class="dialog-body">${content}</div><footer>${button(dismissLabel,'close-modal')}${footer}</footer>`;$('#modal').showModal();}
 async function act(action,control=null) {
+  if(action==='skip-duplicates'||action==='undo-skip-duplicates')return applyDuplicatePreview(action==='undo-skip-duplicates');
   if(action==='existing-choice')return existingChoice(control);
   if(action==='copy-panel-address'){await copyText(location.origin);return toast('Panel address copied');}
   if(action==='show-revoke-all')return showBrowserRevocation('all');

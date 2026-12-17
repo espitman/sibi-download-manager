@@ -65,3 +65,30 @@ test('existing download controls follow the phone and separate copy is reversibl
  assert.equal(vm.runInContext('state.linkDraft.copies[0]',x.context),undefined);
  assert.equal(x.input.value,'https://example.invalid/first');
 });
+
+test('batch skip applies the phone preview, preserves errors, and can be undone without submitting',async()=>{
+  const x=setup();
+  const original='https://example.invalid/a\ninvalid\nhttps://example.invalid/a\nhttps://example.invalid/b';
+  x.input.value=original;
+  const notice={innerHTML:'',textContent:''};
+  x.context.notice=notice;
+  x.context.Event=class {};
+  vm.runInContext(`
+    const query=document.querySelector;
+    document.querySelector=s=>s==='#skip-result'?notice:query(s);
+    document.querySelector('#links').dispatchEvent=()=>{scheduleLinkReview();clearTimeout(state.linkReviewTimer);};
+    api=async path=>{
+      if(path!=='downloads/review')throw Error('Unexpected submission');
+      return {results:[],skipPlan:{keep:[1,3],preview:'2 to skip',summary:'2 skipped'}};
+    };
+  `,x.context);
+  await vm.runInContext('reviewLinks()',x.context);
+  assert.match(x.output.innerHTML,/2 to skip/);
+  assert.equal(x.input.value,original);
+  await vm.runInContext("act('skip-duplicates')",x.context);
+  assert.equal(x.input.value,'invalid\nhttps://example.invalid/b');
+  assert.match(notice.innerHTML,/2 skipped/);
+  await vm.runInContext("act('undo-skip-duplicates')",x.context);
+  assert.equal(x.input.value,original);
+  assert.equal(x.requests,0);
+});

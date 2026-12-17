@@ -38,3 +38,6 @@ internal fun matchDownloadHistory(
 
 internal fun List<HistoryMatch>.historyLabel() =
     if (isEmpty()) "" else joinToString(prefix = "In history · ") { it.label }
+
+internal fun requiresCopyDecision(history: List<HistoryMatch>, approved: Set<String>): Boolean =
+    history.any { it.id !in approved }

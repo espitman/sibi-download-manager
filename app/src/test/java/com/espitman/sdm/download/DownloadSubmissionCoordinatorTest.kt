@@ -383,9 +383,41 @@ class DownloadSubmissionCoordinatorTest {
         assertEquals("existing", existing.readText())
         assertTrue(custom.download.fileName != "target.bin")
         val fallback = coordinator.submit("https://example.com/target.bin", false,
-            deferUntilResumed = true) as SubmissionResult.Success
+            deferUntilResumed = true, approvedCopyIds = setOf(custom.download.id)) as SubmissionResult.Success
         assertEquals(tempDir.absolutePath, File(fallback.download.destinationPath!!).parent)
         assertTrue(starter.startedTransfers.isEmpty())
+    }
+
+    @Test
+    fun concurrentAppAndPanelRequestsWithDifferentOptionsInsertOnce() = runBlocking {
+        val records = FakeDownloadRepository()
+        val gate = CompletableDeferred<Unit>()
+        val retriever = FakeMetadataRetriever().apply { delayDeferred = gate }
+        val starter = FakeTransferStarter()
+        val coordinator = coordinator(records, retriever, starter)
+        val link = "https://example.com/redirect"
+        val app = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            coordinator.submit(link, startNow = true)
+        }
+        val panel = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            coordinator.submit(link, startNow = false, deferUntilResumed = true, speedLimitBytesPerSecond = 1024)
+        }
+        kotlinx.coroutines.yield()
+        assertEquals(2, retriever.calls.size)
+        gate.complete(Unit)
+        val results = awaitAll(app, panel)
+        assertEquals(1, results.filterIsInstance<SubmissionResult.Success>().size)
+        assertTrue(results.filterIsInstance<SubmissionResult.Failure>().single().message.contains("Already added"))
+        val first = records.downloads.value.single()
+        assertEquals(1, tempDir.walk().count { it.isFile })
+        assertTrue(starter.startedTransfers.size <= 1)
+        val copy = coordinator.submit(link, false, deferUntilResumed = true, approvedCopyIds = setOf(first.id))
+        assertTrue(copy is SubmissionResult.Success)
+        assertEquals(2, records.downloads.value.map { it.destinationPath }.distinct().size)
+        val stale = coordinator.submit(link, false, approvedCopyIds = setOf(first.id))
+        assertTrue(stale is SubmissionResult.Failure)
+        assertEquals(2, records.downloads.value.size)
+        assertEquals(2, tempDir.walk().count { it.isFile })
     }
 
     @Test

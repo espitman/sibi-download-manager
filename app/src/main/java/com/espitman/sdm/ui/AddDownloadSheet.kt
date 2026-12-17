@@ -35,6 +35,9 @@ import com.espitman.sdm.domain.DownloadSchedule
 import androidx.compose.ui.platform.LocalContext
 import com.espitman.sdm.data.AppRepositories
 import com.espitman.sdm.domain.matchDownloadHistory
+import com.espitman.sdm.domain.requiresCopyDecision
+import com.espitman.sdm.domain.duplicateSkipPlan
+import com.espitman.sdm.domain.classifyDownloadLinks
 import com.espitman.sdm.network.BrowserRequestContextRegistry
 import com.espitman.sdm.download.DownloadSubmissionCoordinator
 import com.espitman.sdm.notification.NotificationPermissionHandoff
@@ -113,17 +116,22 @@ internal fun AddDownloadSheet(
         }
     }
     val matchState = records.map { listOf(it.id, it.url, it.sourceKey, it.state, it.fileName, it.destinationPath, it.schedule, it.error) }
-    val choices by produceState<Map<String, List<DuplicateChoice>>?>(null, parsedLinks.urls, matchState, selectedContext != null, similarity) {
+    var skipUndo by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val lines = remember(url) { url.lines().map(String::trim).filter(String::isNotEmpty) }
+    val review by produceState<AddLinkReview?>(null, lines, matchState, selectedContext != null, similarity) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val matches = matchDownloadHistory(parsedLinks.urls, records, singleUrl != null && selectedContext != null) {
                 BrowserRequestContextRegistry.get(it) != null
             }
             val probe = com.espitman.sdm.storage.ContentResolverCompletedFileProbe(context)
-            parsedLinks.urls.associateWith { link ->
+            val rows = parsedLinks.urls.associateWith { link ->
                 duplicateChoices(records, matches[link].orEmpty(), similarity.find { it.url == link }?.match, probe)
             }
+            AddLinkReview(lines, rows, duplicateSkipPlan(classifyDownloadLinks(lines), matches))
         }
     }
+    val currentReview = review?.takeIf { it.lines == lines }
+    val choices = currentReview?.choices
     val needsDecision = choices?.any { (link, matches) ->
         link in parsedLinks.urls && matches.any { it.id !in copies[link].orEmpty() }
     } == true
@@ -151,6 +159,7 @@ internal fun AddDownloadSheet(
     }
     fun applyUrl(value: String, preserveCopies: Boolean = false) {
         if (isSubmitting) return
+        skipUndo = null
         if (!preserveCopies) copies = emptyMap()
         url = value
         urlError = null
@@ -173,9 +182,11 @@ internal fun AddDownloadSheet(
         submittingTotal = links.urls.size
         submittedCount = 0
         val outcome = submitDownloadLinks(links.urls, onProgress = { done, _ -> submittedCount = done }) { link ->
-            coordinator.submit(link, startNow, if (links.urls.size == 1) selectedContext else null, schedule, destinationAllocatorOverride = allocator)
+            coordinator.submit(link, startNow, if (links.urls.size == 1) selectedContext else null, schedule, destinationAllocatorOverride = allocator,
+                approvedCopyIds = copies[link].orEmpty())
         }
         val remaining = links.invalidLines + outcome.failedUrls
+        skipUndo = null
         isSubmitting = false
         if (outcome.added > 0) {
             onToast(if (outcome.added == 1) "Download added" else "${outcome.added} downloads added")
@@ -302,6 +313,26 @@ internal fun AddDownloadSheet(
                             if (requestContext == null && parsedLinks.urls.isNotEmpty()) {
                                 FieldTool(if (checking) "Checking…" else "Check similar files", SdmIcons.Search,
                                     enabled = !checking && !isSubmitting) { checkNumber++ }
+                            }
+                        }
+                        currentReview?.skip?.let { plan ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(plan.preview, color = SdmMuted, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                                Text("Skip all duplicates", color = SdmGoldHigh, fontSize = 11.sp,
+                                    modifier = Modifier.clickable(enabled = !isSubmitting && !acting && !checking) {
+                                        val original = url
+                                        applyUrl(plan.keep.joinToString("\n") { lines[it] })
+                                        skipUndo = original to plan.summary
+                                    }.padding(vertical = 10.dp))
+                            }
+                        }
+                        skipUndo?.let { (original, summary) ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(summary, color = SdmMuted, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                                Text("Undo", color = SdmGoldHigh, fontSize = 11.sp,
+                                    modifier = Modifier.clickable(enabled = !isSubmitting && !acting) {
+                                        applyUrl(original)
+                                    }.padding(vertical = 10.dp))
                             }
                         }
                         val messages = similarity.mapNotNull { it.message }
@@ -526,3 +557,9 @@ private fun DuplicateRow(match: DuplicateChoice, prefix: String, copy: Boolean, 
         }
     }
 }
+
+private data class AddLinkReview(
+    val lines: List<String>,
+    val choices: Map<String, List<DuplicateChoice>>,
+    val skip: com.espitman.sdm.domain.DuplicateSkipPlan?,
+)

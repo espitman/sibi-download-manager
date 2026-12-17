@@ -19,3 +19,29 @@ internal fun classifyDownloadLinks(lines: List<String>): List<DownloadLinkInput>
         DownloadLinkInput(url, url != null && !seen.add(url))
     }
 }
+
+/** One shared preview for the add sheet and the web form. Invalid lines stay editable. */
+internal data class DuplicateSkipPlan(
+    val keep: List<Int>,
+    val skipped: Int,
+    val remaining: Int,
+    val invalid: Int,
+) {
+    val preview: String get() = "$skipped to skip · $remaining remaining · $invalid invalid"
+    val summary: String get() = "$skipped skipped · $remaining remaining · $invalid invalid"
+}
+
+internal fun duplicateSkipPlan(
+    entries: List<DownloadLinkInput>,
+    history: Map<String, List<HistoryMatch>>,
+): DuplicateSkipPlan? {
+    if (entries.size < 2) return null
+    val keep = entries.indices.filter { index ->
+        val entry = entries[index]
+        entry.url == null || (!entry.duplicate && history[entry.url].isNullOrEmpty())
+    }
+    val skipped = entries.size - keep.size
+    if (skipped == 0) return null
+    val invalid = entries.count { it.url == null }
+    return DuplicateSkipPlan(keep, skipped, keep.size - invalid, invalid)
+}
