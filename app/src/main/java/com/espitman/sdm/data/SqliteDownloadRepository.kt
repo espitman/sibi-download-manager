@@ -2,6 +2,8 @@ package com.espitman.sdm.data
 
 import android.content.ContentValues
 import android.content.Context
+import com.espitman.sdm.domain.Publication
+import com.espitman.sdm.domain.finishPublication
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import com.espitman.sdm.domain.Download
@@ -41,7 +43,7 @@ class SqliteDownloadRepository(
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     databaseName: String = DownloadDatabase.DATABASE_NAME,
     private val localZoneId: ZoneId = ZoneId.systemDefault(),
-) : DownloadRepository, AutoCloseable {
+) : DownloadRepository, PublicationStore, AutoCloseable {
     private val torrentDocuments = com.espitman.sdm.storage.DocumentsContractContentDocuments(context.applicationContext)
     private val torrentStore = com.espitman.sdm.torrent.TorrentStore(context.applicationContext)
     private val database = DownloadDatabase(context, databaseName)
@@ -151,6 +153,21 @@ class SqliteDownloadRepository(
             }
         }
 
+    override suspend fun savePublication(id: String, step: Publication): Download = mutate(id) { current ->
+        check(current.state == DownloadState.DOWNLOADING && !current.isTorrent)
+        check(current.totalBytes == null || current.totalBytes == step.bytes)
+        current.copy(publication = step, downloadedBytes = step.bytes)
+    }
+
+    override suspend fun completePublication(id: String, step: Publication, now: Long): Download = mutate(id) { current ->
+        check(current.state == DownloadState.DOWNLOADING && current.publication == step)
+        withSessionScope(current.finishPublication(now))
+    }
+
+    private fun withSessionScope(record: Download): Download =
+        if (record.sourceKey == null && com.espitman.sdm.network.BrowserRequestContextRegistry.get(record.id) != null)
+            record.copy(sourceKey = com.espitman.sdm.domain.SESSION_ONLY) else record
+
     override suspend fun transition(
         id: String,
         to: DownloadState,
@@ -158,10 +175,10 @@ class SqliteDownloadRepository(
         error: String?,
     ): Download = mutate(id) { current ->
         val next = DownloadStateMachine.transition(current, to, nowEpochMillis, error)
-        // Older rows can still have a grant. Remember its scope before completion clears it.
-        if (to == DownloadState.COMPLETED && current.sourceKey == null &&
-            com.espitman.sdm.network.BrowserRequestContextRegistry.get(id) != null
-        ) next.copy(sourceKey = com.espitman.sdm.domain.SESSION_ONLY) else next
+        if (to == DownloadState.COMPLETED) {
+            check(current.publication == null)
+            withSessionScope(next)
+        } else next
     }
 
     override suspend fun alignDownloadedBytes(
@@ -757,7 +774,7 @@ class SqliteDownloadRepository(
 
     private companion object {
         val COLUMNS = arrayOf(
-            "id", "url", "source_key", "file_name", "mime_type", "etag", "last_modified", "destination_path", "total_bytes",
+            "id", "url", "source_key", "publication", "file_name", "mime_type", "etag", "last_modified", "destination_path", "total_bytes",
             "downloaded_bytes", "state", "error", "priority", "sort_order", "created_at", "updated_at",
             "started_at", "completed_at", "accepts_ranges", "reference_sha256", "automatic_retry_count", "failed_at",
             "destination_tree_uri", "destination_display_label", "destination_parent_document_uri", "pause_cause",
@@ -800,6 +817,7 @@ private fun Download.toValues() = ContentValues().apply {
     putNullable("failed_at", failedAtEpochMillis)
     putNullable("destination_tree_uri", destinationTreeUri)
     putNullable("source_key", sourceKey)
+    putNullable("publication", publication?.encode())
     putNullable("destination_parent_document_uri", destinationParentDocumentUri)
     putNullable("destination_display_label", destinationDisplayLabel)
     putNullable("pause_cause", pauseCause?.name)
@@ -834,6 +852,7 @@ private fun Cursor.toDownload() = Download(
     url = getString(getColumnIndexOrThrow("url")),
     fileName = getString(getColumnIndexOrThrow("file_name")),
     sourceKey = nullableString("source_key"),
+    publication = nullableString("publication")?.let { Publication.decode(it) },
     mimeType = nullableString("mime_type"),
     etag = nullableString("etag"),
     lastModified = nullableString("last_modified"),

@@ -16,6 +16,7 @@ object DownloadLinkRefresh {
         require(download.state !in setOf(DownloadState.COMPLETED, DownloadState.CONNECTING, DownloadState.DOWNLOADING)) {
             "Pause this download before replacing its link."
         }
+        require(download.publication == null) { "Finish saving the received file before changing its link." }
         require(restart || canPreserve(download, metadata)) { "This file needs a confirmed restart." }
         return download.copy(url = metadata.url,
             sourceKey = download.sourceKey.takeIf { it == SESSION_ONLY || download.url == metadata.url }, mimeType = metadata.contentType, etag = metadata.etag,

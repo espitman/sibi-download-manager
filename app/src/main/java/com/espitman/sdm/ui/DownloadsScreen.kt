@@ -313,7 +313,7 @@ internal fun InteractiveDownloadsScreen(
     if (showQueueSpace) QueueSpaceSheet { showQueueSpace = false }
     var refreshIds by remember { mutableStateOf<Set<String>?>(null) }
     refreshIds?.let { ids ->
-        val targets = records.filter { it.id in ids && !it.isTorrent && it.state != DownloadState.COMPLETED }
+        val targets = records.filter { it.id in ids && it.publication == null && !it.isTorrent && it.state != DownloadState.COMPLETED }
         if (targets.isNotEmpty()) RefreshDownloadLinksSheet(targets, { refreshIds = null }, onToast)
     }
     var actionNotice by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -614,7 +614,7 @@ internal fun InteractiveDownloadsScreen(
                         canReorder = uiState.category != DownloadCategory.Completed && uiState.query.isBlank() &&
                             downloads.any { it.id in selectedIds && it.category == DownloadCategory.Queued },
                         onReorder = onReorderAction,
-                        canRefresh = records.any { it.id in selectedIds && it.state != DownloadState.COMPLETED },
+                        canRefresh = records.any { it.id in selectedIds && it.publication == null && !it.isTorrent && it.state != DownloadState.COMPLETED },
                         onRefresh = { refreshIds = selectedIds },
                         onExport = { exportLinksIds = selectedIds },
                         onClose = {
@@ -804,12 +804,12 @@ internal fun InteractiveDownloadsScreen(
                         onAction = {
                             if (reorderMode) return@DownloadCard
                             val record = records.firstOrNull { it.id == item.id }
-                            if (record?.state == DownloadState.FAILED &&
+                            if (record?.state == DownloadState.FAILED && record.publication == null &&
                                 com.espitman.sdm.domain.DownloadFailure.classify(record.error) == com.espitman.sdm.domain.DownloadFailure.BROWSER_SESSION_EXPIRED) {
                                 onBrowserSignIn(record)
                                 return@DownloadCard
                             }
-                            if (record?.state == DownloadState.FAILED &&
+                            if (record?.state == DownloadState.FAILED && record.publication == null &&
                                 com.espitman.sdm.domain.DownloadFailure.classify(record.error) == com.espitman.sdm.domain.DownloadFailure.EXPIRED_LINK) {
                                 refreshIds = setOf(record.id)
                                 return@DownloadCard
@@ -1672,7 +1672,10 @@ private fun DownloadDetailsScreen(
     val speedTracker = remember(download.id) { DownloadDetailsSpeedTracker() }
     val retryPreferences by SettingsRepository.get(LocalContext.current).settings.collectAsState()
     val retryAt = retryPreferences.automaticRetry().dueAt(download)
+    val copyProgress by com.espitman.sdm.storage.CopyProgress.percentages.collectAsState()
     val hero = mapDownloadToDetailsPresentation(download, nowEpochMillis).let {
+        val label = publicationLabel(download, copyProgress[download.id])
+        if (label != null) return@let it.copy(stateLabel = label.uppercase(), stateTone = DownloadDetailsStateTone.Muted)
         if(retryAt == null) it else it.copy(stateLabel = automaticRetryLabel(retryAt, nowEpochMillis).uppercase(), stateTone = DownloadDetailsStateTone.Muted)
     }
     val httpConnections by com.espitman.sdm.download.HttpConnectionTelemetry.active.collectAsState()
@@ -1694,7 +1697,7 @@ private fun DownloadDetailsScreen(
                 Surface(color = sdmColor(0xFF1B1C1F, 0xFFFFFFFF), shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, SdmLine), shadowElevation = 18.dp, modifier = Modifier.width(232.dp)) {
                     Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         ((if (download.isTorrent) listOf("Torrent info", "Move to top") else listOf("Rename", "Verify checksum", "Move to top")) +
-                            (if (com.espitman.sdm.domain.DownloadFailure.classify(download.error) == com.espitman.sdm.domain.DownloadFailure.BROWSER_SESSION_EXPIRED) listOf("Sign in again") else if (!download.isTorrent && download.state != DownloadState.COMPLETED) listOf("Refresh link") else emptyList()) +
+                            (if (com.espitman.sdm.domain.DownloadFailure.classify(download.error) == com.espitman.sdm.domain.DownloadFailure.BROWSER_SESSION_EXPIRED) listOf("Sign in again") else if (!download.isTorrent && download.publication == null && download.state != DownloadState.COMPLETED) listOf("Refresh link") else emptyList()) +
                             if (download.state !in setOf(DownloadState.COMPLETED, DownloadState.CANCELLED)) listOf("Schedule") else emptyList()).forEach { label ->
                             Box(
                                 Modifier.fillMaxWidth().height(54.dp).clickable {

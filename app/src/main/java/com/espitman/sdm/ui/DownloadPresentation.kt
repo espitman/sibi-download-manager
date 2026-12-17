@@ -61,6 +61,7 @@ internal fun downloadPresentation(
     }
     val label = if (seeding) "Stop seeding" else detailsPrimaryActionLabel(action)
     val status = when {
+        record.publication != null && record.state != DownloadState.CANCELLED -> card.trailing
         seeding -> "Seeding"
         pending != null -> card.trailing
         copying != null || record.finalizingFile() -> card.trailing
@@ -69,7 +70,7 @@ internal fun downloadPresentation(
     }
     return DownloadPresentation(card, status, command, label,
         metrics.etaSeconds?.let { formatClockEta(it).removeSuffix(" left") } ?: "—",
-        !record.isTorrent && record.state != DownloadState.COMPLETED,
+        !record.isTorrent && record.publication == null && record.state != DownloadState.COMPLETED,
         canReorderDownload(record))
 }
 
@@ -88,7 +89,7 @@ internal fun downloadSelectionPresentation(
         it.schedule?.isOpen(now) != false }.map { it.id }
     return DownloadSelectionPresentation(
         if (pauses.isNotEmpty()) "pause" else "resume", pauses.ifEmpty { resume },
-        selected.isNotEmpty() && selected.all { !it.isTorrent && it.state != DownloadState.COMPLETED },
+        selected.isNotEmpty() && selected.all { it.publication == null && !it.isTorrent && it.state != DownloadState.COMPLETED },
         targets.incompleteIds.isNotEmpty(), targets.completedIds.size, targets.incompleteIds.size,
     )
 }

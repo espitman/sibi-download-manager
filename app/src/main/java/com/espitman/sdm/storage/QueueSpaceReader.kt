@@ -28,11 +28,11 @@ private fun volumeKey(tree: String): String {
 }
 
 internal fun httpQueueFile(record: Download, connections: Int, copying: Int?): QueueFile {
-    val size = record.totalBytes
+    val size = record.publication?.bytes ?: record.totalBytes
     val destination = record.destinationPath?.takeIf { !DownloadDestinationRef.isContentUri(it) }?.let(::File)
     val part = destination?.takeIf { it.parentFile != null }?.let(DownloadPartFile::forDestination)
     val contiguous = part?.length() ?: 0L
-    val staged = copying != null || (size != null && size > 0 && (contiguous == size ||
+    val staged = record.publication != null || copying != null || (size != null && size > 0 && (contiguous == size ||
         (destination?.length() == size && record.downloadedBytes == size)))
     if (staged) {
         val percent = copying?.coerceIn(0, 100) ?: 0

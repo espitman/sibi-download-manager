@@ -64,6 +64,7 @@ data class Download(
     /** Selected provider directory within destinationTreeUri; null means the granted root. */
     val destinationParentDocumentUri: String? = null,
     val sourceKey: String? = null,
+    val publication: Publication? = null,
 ) {
     val isTorrent: Boolean get() = url.startsWith("magnet:", ignoreCase = true)
 

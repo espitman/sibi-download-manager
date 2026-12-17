@@ -29,6 +29,7 @@ internal class DownloadDatabase(
         migrateElevenToTwelve(db)
         migrateTwelveToThirteen(db)
         migrateThirteenToFourteen(db)
+        migrateFourteenToFifteen(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -85,12 +86,20 @@ internal class DownloadDatabase(
             migrateThirteenToFourteen(db)
             version = 14
         }
+        if (version == 14 && newVersion >= 15) {
+            migrateFourteenToFifteen(db)
+            version = 15
+        }
         check(version == newVersion) { "Missing database migration from $version to $newVersion" }
     }
 
     companion object {
         const val DATABASE_NAME = "sdm-downloads.db"
-        const val DATABASE_VERSION = 14
+        const val DATABASE_VERSION = 15
+
+        internal fun migrateFourteenToFifteen(db: SQLiteDatabase) {
+            db.execSQL("ALTER TABLE downloads ADD COLUMN publication TEXT")
+        }
 
         internal fun migrateThirteenToFourteen(db: SQLiteDatabase) {
             db.execSQL("ALTER TABLE downloads ADD COLUMN source_key TEXT")

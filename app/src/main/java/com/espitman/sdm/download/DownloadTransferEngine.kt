@@ -101,7 +101,6 @@ class DownloadTransferEngine(
 
         var existingDownload = repository.get(downloadId)
             ?: throw IllegalArgumentException("Download not found: $downloadId")
-        val scopedRequestContext = requestContext(downloadId)
 
         repository.transition(
             id = downloadId,
@@ -109,11 +108,15 @@ class DownloadTransferEngine(
             nowEpochMillis = validTimestamp(existingDownload.updatedAtEpochMillis),
         )
 
-        if (scopedRequestContext?.requiresSignIn == true) {
-            reportFailure(repository, downloadId, "Browser session expired. Sign in again to continue.")
+        if (existingDownload.publication != null) {
+            val destination = File(requireNotNull(existingDownload.destinationPath))
+            val current = repository.get(downloadId) ?: return@withContext
+            repository.transition(downloadId, DownloadState.DOWNLOADING, validTimestamp(current.updatedAtEpochMillis))
+            withContext(NonCancellable) {
+                finalizeCompletedPart(repository, downloadId, tempFile, destination)
+            }
             return@withContext
         }
-
         val destinationPath = existingDownload.destinationPath
         if (destinationPath.isNullOrBlank() || DownloadDestinationRef.isContentUri(destinationPath)) {
             reportFailure(repository, downloadId, "Destination path is missing")
@@ -160,7 +163,6 @@ class DownloadTransferEngine(
             )
             try {
                 finalizeCompletedPart(repository, downloadId, tempFile, destinationFile)
-                BrowserRequestContextRegistry.remove(downloadId)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (e: Throwable) {
@@ -172,6 +174,12 @@ class DownloadTransferEngine(
             }
             return@withContext
         }
+        val scopedRequestContext = requestContext(downloadId)
+        if (scopedRequestContext?.requiresSignIn == true) {
+            reportFailure(repository, downloadId, "Browser session expired. Sign in again to continue.")
+            return@withContext
+        }
+
         var isResume = resumeOffset > 0L
         val storedValidators = HttpRangeResume.ResumeValidators(
             etag = existingDownload.etag,
@@ -241,7 +249,6 @@ class DownloadTransferEngine(
                     withContext(NonCancellable) {
                         updateProgress(repository, downloadId, segmentedTotalBytes)
                         finalizeCompletedPart(repository, downloadId, tempFile, destinationFile)
-                        BrowserRequestContextRegistry.remove(downloadId)
                     }
                     return@withContext
                 }
@@ -606,42 +613,13 @@ class DownloadTransferEngine(
                         if (totalBytesRead != lastReportedBytes) {
                             updateProgress(repository, downloadId, totalBytesRead)
                         }
-                        finalizeWithoutOverwrite(writeFile, destinationFile)
-                        if (restartAccepted) {
+                        finalizeCompletedPart(repository, downloadId, writeFile, destinationFile)
+                        if (restartAccepted && repository.get(downloadId)?.state == DownloadState.COMPLETED) {
                             deleteQuietly(tempFile)
                             deleteQuietly(restartFile)
                         }
-                        val downloadingDownload = repository.get(downloadId)
-                            ?: throw IllegalArgumentException("Download not found: $downloadId")
-                        val published = destinationPublisher.afterLocalFinalize(
-                            downloadingDownload,
-                            destinationFile,
-                        )
-                        val destinationChanged =
-                            published.destinationPath != downloadingDownload.destinationPath ||
-                                published.destinationTreeUri != downloadingDownload.destinationTreeUri ||
-                                published.destinationDisplayLabel != downloadingDownload.destinationDisplayLabel ||
-                                published.fileName != downloadingDownload.fileName
-                        val completedSource = if (destinationChanged) {
-                            repository.updateDestination(
-                                id = downloadId,
-                                destinationPath = published.destinationPath,
-                                destinationTreeUri = published.destinationTreeUri,
-                                destinationDisplayLabel = published.destinationDisplayLabel,
-                                fileName = published.fileName,
-                                nowEpochMillis = validTimestamp(downloadingDownload.updatedAtEpochMillis),
-                            )
-                        } else {
-                            downloadingDownload
-                        }
-                        repository.transition(
-                            id = downloadId,
-                            to = DownloadState.COMPLETED,
-                            nowEpochMillis = validTimestamp(completedSource.updatedAtEpochMillis),
-                        )
                     }
                     completedSuccessfully = true
-                    BrowserRequestContextRegistry.remove(downloadId)
                 }
                 if (completedSuccessfully || sendRange || !fallbackUsed) {
                     return@withContext
@@ -970,9 +948,25 @@ class DownloadTransferEngine(
         tempFile: File,
         destinationFile: File,
     ) {
-        finalizeWithoutOverwrite(tempFile, destinationFile)
         val downloading = repository.get(downloadId)
             ?: throw IllegalArgumentException("Download not found: $downloadId")
+        if (repository is com.espitman.sdm.data.PublicationStore) {
+            try {
+                publishReceivedFile(downloading, repository, tempFile, destinationPublisher, clock)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val current = repository.get(downloadId) ?: return
+                if (current.state == DownloadState.DOWNLOADING) {
+                    reportFailure(repository, downloadId, transferFailureMessage(failure, "Could not save received file"))
+                }
+                return
+            }
+            BrowserRequestContextRegistry.remove(downloadId)
+            return
+        }
+        check(downloading.publication == null)
+        finalizeWithoutOverwrite(tempFile, destinationFile)
         val published = destinationPublisher.afterLocalFinalize(downloading, destinationFile)
         val changed = published.destinationPath != downloading.destinationPath ||
             published.destinationTreeUri != downloading.destinationTreeUri ||
@@ -995,6 +989,7 @@ class DownloadTransferEngine(
             to = DownloadState.COMPLETED,
             nowEpochMillis = validTimestamp(source.updatedAtEpochMillis),
         )
+        BrowserRequestContextRegistry.remove(downloadId)
     }
 
     private suspend fun beginFreshRestart(

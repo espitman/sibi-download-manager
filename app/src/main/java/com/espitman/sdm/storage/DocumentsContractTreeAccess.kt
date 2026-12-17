@@ -90,6 +90,19 @@ class DocumentsContractTreeAccess(
         }
     }
 
+    override fun verifyDocument(documentUri: String, source: File, interrupted: Boolean): Boolean {
+        val uri = android.net.Uri.parse(documentUri)
+        val length = contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+        if (length != null && length >= 0) {
+            if (source.length() != length) return false
+            if (!interrupted) return true
+        }
+        // A crash before close may leave a preallocated file of the right size.
+        return contentResolver.openInputStream(uri)?.use { remote ->
+            source.inputStream().use { local -> identicalStreams(local, remote) }
+        } ?: false
+    }
+
     override fun deleteDocument(documentUri: String): Boolean {
         return try {
             DocumentsContract.deleteDocument(contentResolver, android.net.Uri.parse(documentUri))
@@ -169,5 +182,21 @@ class DocumentsContractTreeAccess(
 
     companion object {
         private val PROBE_RANDOM = SecureRandom()
+    }
+}
+
+internal fun identicalStreams(source: java.io.InputStream, destination: java.io.InputStream): Boolean {
+    val input = java.io.DataInputStream(destination)
+    val left = ByteArray(128 * 1024)
+    val right = ByteArray(left.size)
+    while (true) {
+        val n = source.read(left)
+        if (n < 0) return input.read() == -1
+        try {
+            input.readFully(right, 0, n)
+        } catch (_: java.io.EOFException) {
+            return false
+        }
+        for (i in 0 until n) if (left[i] != right[i]) return false
     }
 }

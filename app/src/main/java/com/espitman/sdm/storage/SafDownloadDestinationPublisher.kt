@@ -119,6 +119,20 @@ class SafDownloadDestinationPublisher(
         return target
     }
 
+    internal fun reserveDocument(download: Download): CreatedTreeDocument {
+        val tree = requireNotNull(download.destinationTreeUri)
+        val inspection = trees.inspectDirectory(tree, download.destinationParentDocumentUri)
+        if (inspection.state != UserTreeState.Writable) throw IOException("Selected destination is unavailable")
+        return trees.createFileInDirectory(tree, download.destinationParentDocumentUri,
+            download.mimeType ?: "application/octet-stream", uniqueTreeName(download.fileName, inspection.childDisplayNames))
+    }
+
+    internal fun copyDocument(id: String, uri: String, local: File) =
+        CopyProgress.track(id) { report -> trees.writeWithProgress(uri, local, report) }
+
+    internal fun verifyDocument(uri: String, local: File, interrupted: Boolean) =
+        trees.verifyDocument(uri, local, interrupted)
+
     private fun uniqueTreeName(fileName: String, occupied: Set<String>): String {
         if (fileName !in occupied) return fileName
         return uniqueOccupiedName(fileName, occupied)

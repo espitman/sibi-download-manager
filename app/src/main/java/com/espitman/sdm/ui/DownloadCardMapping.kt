@@ -3,6 +3,7 @@ package com.espitman.sdm.ui
 import com.espitman.sdm.domain.Download
 import com.espitman.sdm.domain.DownloadState
 import com.espitman.sdm.download.DownloadQueuePolicy
+import com.espitman.sdm.domain.PublicationPhase
 import java.util.Locale
 
 internal enum class DownloadCategory(val label: String) {
@@ -92,18 +93,19 @@ internal fun mapDownloadToCard(
         }
     }
 
+    val phase = publicationLabel(download, copyPercent)
     return DownloadCardModel(
         id = download.id,
         type = if (download.isTorrent) "TOR" else download.fileName.substringAfterLast('.', "FILE").uppercase().take(5),
         name = download.fileName,
         size = download.totalBytes?.let(::formatBytes) ?: "Unknown size",
         progress = metrics.fraction ?: 0f,
-        metadataValue = if (download.isTorrent) "TORRENT · $metadataValue" else metadataValue,
+        metadataValue = if (phase != null) "Download received" else if (download.isTorrent) "TORRENT · $metadataValue" else metadataValue,
         progressLabel = when (download.state) {
             DownloadState.QUEUED -> if (download.schedule?.isOpen(nowEpochMillis) == false) "Waiting for schedule" else "Next in queue"
             else -> progressLabel
         },
-        trailing = trailing,
+        trailing = phase ?: trailing,
         category = category,
         showPlayAction = retryAt == null && (download.schedule?.isOpen(nowEpochMillis) != false) && download.state in setOf(
             DownloadState.QUEUED,
@@ -200,3 +202,19 @@ internal fun automaticRetryLabel(retryAt: Long, now: Long): String {
 
 internal fun Download.finalizingFile() = state == DownloadState.DOWNLOADING &&
     downloadedBytes > 0 && downloadedBytes == totalBytes && !isTorrent && !destinationTreeUri.isNullOrBlank()
+
+internal fun publicationLabel(download: Download, percent: Int?): String? {
+    val active = download.state == DownloadState.DOWNLOADING
+    if (download.state == DownloadState.CANCELLED) return null
+    return when (download.publication?.phase) {
+        null -> null
+        PublicationPhase.RECEIVED -> "Ready to save"
+        PublicationPhase.WAITING -> "Waiting for destination"
+        PublicationPhase.COPYING -> when {
+            !active -> "Copy interrupted"
+            percent != null -> "Copying · $percent%"
+            else -> "Copying…"
+        }
+        PublicationPhase.VERIFYING -> if (active) "Verifying file…" else "Verification pending"
+    }
+}

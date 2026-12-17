@@ -27,7 +27,10 @@ object DownloadInterruptionRecovery {
             if (current.state !in ACTIVE_STATES) continue
             val nowEpochMillis = max(clock.currentTimeMillis(), current.updatedAtEpochMillis)
             try {
-                if (autoResume) {
+                val pending = current.publication
+                if (pending != null && !autoResume) {
+                    repository.pauseAtExactOffset(id, pending.bytes, nowEpochMillis)
+                } else if (autoResume) {
                     repository.requeueInterruptedActive(id, nowEpochMillis)
                 } else {
                     repository.transition(

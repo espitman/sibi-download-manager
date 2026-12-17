@@ -376,6 +376,7 @@ class DownloadTransferService : Service() {
     }
 
     private fun onDiskPartLength(download: Download, tempFilePath: String?): Long {
+        download.publication?.let { return it.bytes }
         if (download.isTorrent) return download.downloadedBytes
         val tempFile = tempFilePath?.let(::File)
         if (tempFile != null) {

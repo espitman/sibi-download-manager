@@ -32,7 +32,7 @@ internal fun duplicateChoices(
                 if (!path.isNullOrBlank() && probe.isReadableDocument(path)) add(DuplicateAction.Open)
             } else {
                 if (resumeBlockReason(record, now, true) == null) add(DuplicateAction.Resume)
-                add(DuplicateAction.Refresh)
+                if (record.publication == null) add(DuplicateAction.Refresh)
             }
             add(DuplicateAction.Skip)
             add(DuplicateAction.Copy)
