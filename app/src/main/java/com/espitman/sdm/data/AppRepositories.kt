@@ -382,6 +382,7 @@ object AppRepositories {
             val retriever = metadataRetriever()
             val directoryProvider = { AppSpecificDownloadsDirectory.from(appContext) }
             DownloadSubmissionCoordinator(
+                groups = DownloadGroups.get(appContext),
                 metadataRetriever = retriever,
                 repository = repo,
                 directoryProvider = directoryProvider,

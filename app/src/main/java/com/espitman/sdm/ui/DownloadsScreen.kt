@@ -446,6 +446,14 @@ internal fun InteractiveDownloadsScreen(
     val settingsRepository = SettingsRepository.get(LocalContext.current)
     val settings by settingsRepository.settings.collectAsState()
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
+    var groupDialog by remember { mutableStateOf<String?>(null) }
+    val groupStore = com.espitman.sdm.data.DownloadGroups.get(context)
+    val groups by groupStore.groups.collectAsState()
+    groupDialog?.let { id ->
+        DownloadGroupsSheet(records, if (id.isEmpty()) selectedIds else emptySet(), id.ifEmpty { null },
+            { groupDialog = null; selectedIds = emptySet() }, onToast,
+            { ids -> groupDialog = null; refreshIds = ids })
+    }
     val availableSelectionIds = remember(downloads) { downloads.map { it.id }.toSet() }
     LaunchedEffect(availableSelectionIds) {
         selectedIds = pruneDownloadsSelection(selectedIds, availableSelectionIds)
@@ -608,6 +616,7 @@ internal fun InteractiveDownloadsScreen(
                     } else if (selectionMode) {
                         DownloadSelectionToolbar(
                         count = selectedIds.size,
+                        onGroup = { groupDialog = "" },
                         canPause = downloadsSelectionPauseIds(records, selectedIds, retrySettings).isNotEmpty(),
                         canResume = downloadsSelectionStartQueuedIds(records, selectedIds).isNotEmpty() ||
                             downloadsSelectionResumeOrRetryIds(records, selectedIds).isNotEmpty(),
@@ -689,6 +698,7 @@ internal fun InteractiveDownloadsScreen(
                             onDownloadAll = onDownloadAllAction,
                             onPauseAll = onPauseAllAction,
                             onClearCompleted = onClearCompletedAction,
+                            onGroups = { groupDialog = "" },
                             onQueueSpace = { showQueueSpace = true },
                             onImport = { importLinksOpen = true },
                             onExport = { exportLinksIds = emptySet() },
@@ -1157,6 +1167,7 @@ private fun DownloadReorderToolbar(onDone: () -> Unit) {
 
 @Composable
 private fun DownloadSelectionToolbar(
+    onGroup: () -> Unit,
     count: Int,
     canPause: Boolean,
     canResume: Boolean,
@@ -1195,6 +1206,7 @@ private fun DownloadSelectionToolbar(
                 verticalAlignment = Alignment.CenterVertically) {
                 SelectionActionButton("Pause", SdmIcons.Pause, Modifier.width(actionWidth), canPause, onPause)
                 SelectionActionButton("Resume", SdmIcons.Play, Modifier.width(actionWidth), canResume, onResume)
+                SelectionActionButton("Group", SdmIcons.FolderPlain, Modifier.width(actionWidth), true, onGroup)
                 SelectionActionButton("Reorder", SdmIcons.Reorder, Modifier.width(actionWidth), canReorder, onReorder)
                 SelectionActionButton("Delete", SdmIcons.Delete, Modifier.width(actionWidth), true, onDelete, danger = true)
                 SelectionActionButton("Refresh links", SdmIcons.Link, Modifier.width(actionWidth), canRefresh, onRefresh)
@@ -1242,6 +1254,7 @@ internal fun DownloadTabs(
     onImport: () -> Unit,
     onExport: () -> Unit,
     onQueueSpace: (() -> Unit)? = null,
+    onGroups: (() -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val density = LocalDensity.current
@@ -1296,7 +1309,7 @@ internal fun DownloadTabs(
                                     Triple("Pause All", SdmIcons.Pause, onPauseAll),
                                 )
                             }
-                            val storage = listOfNotNull(onQueueSpace?.let { Triple("Queue storage", SdmIcons.FolderPlain, it) })
+                            val storage = listOfNotNull(onGroups?.let { Triple("Download groups", SdmIcons.FolderPlain, it) }, onQueueSpace?.let { Triple("Queue storage", SdmIcons.FolderPlain, it) })
                             (actions + storage + listOf(Triple("Import links", SdmIcons.File, onImport), Triple("Export links", SdmIcons.Share, onExport))).forEach { (label, icon, action) ->
                                 Row(
                                     Modifier.fillMaxWidth().height(48.dp).clickable {

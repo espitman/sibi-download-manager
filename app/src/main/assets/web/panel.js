@@ -69,7 +69,7 @@ function renderDownloads() {
   const pauseSelected=selection?.action==='pause';
   const bulkControl=(text,action,glyph,disabled=false,cls='')=>button(text,action,glyph,cls).replace('<button',disabled?'<button disabled':'<button');
   const bulk=state.selected.size?`<div class="bulk download-bulk" role="group" aria-label="Selected downloads"><button class="plain clear-selection" data-action="clear-download-selection" aria-label="Clear selection">${icon('close')}</button><span class="selection">${state.selected.size} selected</span>${bulkControl(pauseSelected?'Pause':'Resume','bulk-toggle',pauseSelected?'pause':'play',!selection?.ids.length)}${button('Priority','bulk-priority','priority')}${bulkControl('Refresh links','bulk-refresh-links','link',!selection?.refresh)}${bulkControl('Move to top','bulk-top','download',!selection?.top)}${button('Remove','bulk-remove','close','danger')}</div>`:'';
-  $('#app').innerHTML=shell('Downloads',`<section class="stats">${stats}</section><nav class="tabs" aria-label="Download filters">${tabs}</nav>${state.tab==='queue'?button('Queue storage','queue-storage','folder','plain'):''}${list}${bulk}${state.tab==='queue'&&rows().some(row=>row.readyToStart)?`<div class="queue-drop-top" data-queue-drop-top><span>${icon('arrow-up')}Drop here to reorder</span>${button('Move to top','bulk-top',null,'primary').replace('<button',state.selected.size?'<button':'<button disabled')}</div>`:''}`);
+  $('#app').innerHTML=shell('Downloads',`<section class="stats">${stats}</section><nav class="tabs" aria-label="Download filters">${tabs}</nav>${button(state.selected.size?'Group selected':'Groups','groups','folder','plain')}${state.tab==='queue'?button('Queue storage','queue-storage','folder','plain'):''}${list}${bulk}${state.tab==='queue'&&rows().some(row=>row.readyToStart)?`<div class="queue-drop-top" data-queue-drop-top><span>${icon('arrow-up')}Drop here to reorder</span>${button('Move to top','bulk-top',null,'primary').replace('<button',state.selected.size?'<button':'<button disabled')}</div>`:''}`);
   $('#app').querySelectorAll('.download-bulk>button:not(.clear-selection)').forEach(control=>{control.setAttribute('aria-label',control.textContent.trim());control.title=control.textContent.trim();});
   const selectAll=$('#select-all'),visible=rows();
   if(selectAll){const count=visible.filter(row=>state.selected.has(row.id)).length;selectAll.checked=visible.length>0&&count===visible.length;selectAll.indeterminate=count>0&&count<visible.length;}
@@ -558,7 +558,7 @@ function readSubmissionOptions() {
 function showAdd(mode='links') {
   state.linkDraft=null;state.reviewScheduled=false;state.skipUndo=null;
   state.addMode=mode;state.addDestination=null;state.destinationListing=null;
-  const form=mode==='links'?'<div class="links-label-row"><label for="links">Enter download links (one per line)</label>'+button('Paste','paste-links','clipboard')+'</div><textarea id="links" placeholder="https://example.com/file.zip"></textarea>'+addOptions(true)+'<div class="http-review-heading"><strong>Detected downloads</strong></div><div id="skip-result" role="status"></div><div id="http-review" role="status"></div><div id="submit-results" role="status"></div>':`${mode==='magnet'?'<label for="torrent-link">Enter magnet link or torrent URL</label><textarea id="torrent-link" placeholder="magnet:?xt=urn:btih:…"></textarea>':''}<div class="torrent-drop">${icon('file')}<strong>Drag and drop a .torrent file here</strong><span>or click to choose a file</span>${button('Choose .torrent file','choose-torrent')}<input id="torrent-upload" type="file" accept=".torrent,application/x-bittorrent" hidden></div><div class="banner"><span>Torrent files are processed on your phone.<br><small>Select content before downloading.</small></span></div><p id="torrent-error" class="error" role="alert"></p><div id="torrent-progress" role="status"></div>`;
+  const form=mode==='links'?'<div class="links-label-row"><label for="links">Enter download links (one per line)</label>'+button('Paste','paste-links','clipboard')+'</div><textarea id="links" placeholder="https://example.com/file.zip"></textarea>'+groupInput()+addOptions(true)+'<div class="http-review-heading"><strong>Detected downloads</strong></div><div id="skip-result" role="status"></div><div id="http-review" role="status"></div><div id="submit-results" role="status"></div>':`${mode==='magnet'?'<label for="torrent-link">Enter magnet link or torrent URL</label><textarea id="torrent-link" placeholder="magnet:?xt=urn:btih:…"></textarea>':''}<div class="torrent-drop">${icon('file')}<strong>Drag and drop a .torrent file here</strong><span>or click to choose a file</span>${button('Choose .torrent file','choose-torrent')}<input id="torrent-upload" type="file" accept=".torrent,application/x-bittorrent" hidden></div><div class="banner"><span>Torrent files are processed on your phone.<br><small>Select content before downloading.</small></span></div><p id="torrent-error" class="error" role="alert"></p><div id="torrent-progress" role="status"></div>`;
   showModal('Add downloads',addTabs(mode)+form,mode==='links'?button('Add downloads','submit-links','plus','primary'):mode==='magnet'?button('Resolve metadata','resolve-torrent','link','primary'):'');
 }
 async function cancelTorrentDraft() {
@@ -825,7 +825,27 @@ async function command(action,ids,confirmed=false) {
 }
 
 function showModal(title,content,footer='',dismissLabel='Cancel') {closeFileMenu();$('#modal').classList.remove('preview-dialog','rename-folder-dialog','phone-folder-dialog','settings-reset-dialog','folder-move-dialog','schedule-dialog','link-refresh-dialog','checksum-dialog');$('#modal').innerHTML=`<header><h2>${title==='Schedule download'?icon('clock'):title==='Individual speed limit'?icon('speed'):title==='Refresh download link'?icon('link'):''}${title}</h2><button class="plain" data-action="close-modal" aria-label="Close dialog">${icon('close')}</button></header><div class="dialog-body">${content}</div><footer>${button(dismissLabel,'close-modal')}${footer}</footer>`;$('#modal').showModal();}
+function groupInput(value='') {
+  return `<label for="group-name">Group name</label><input id="group-name" list="group-options" value="${escapeText(value)}" placeholder="Optional"><datalist id="group-options">${(state.snapshot?.groups||[]).map(g=>`<option value="${escapeText(g.name)}"></option>`).join('')}</datalist>`;
+}
+function showGroups(id) {
+  const groups=state.snapshot?.groups||[], g=groups.find(row=>row.id===id);
+  const cmd=(label,action,attrs='')=>`<button data-action="group-command" data-command="${action}" data-group="${escapeText(id||'')}" ${attrs}>${escapeText(label)}</button>`;
+  const content=g?groupInput(g.name)+cmd('Rename','rename')+g.members.map((member,index)=>{
+    const attrs=`data-member="${escapeText(member)}"`;
+    return `<p>${index+1}. ${escapeText(state.snapshot.downloads.find(row=>row.id===member)?.name||'')}</p>${cmd('↑','move',attrs+' data-direction="-1"')}${cmd('↓','move',attrs+' data-direction="1"')}${cmd('Remove','remove',attrs)}`;
+  }).join(''):groupInput()+groups.map(row=>`<p><button data-action="groups" data-group="${escapeText(row.id)}">${escapeText(row.name)}</button></p>`).join('');
+  showModal('Download groups',content,g?cmd('Delete group · Keep files','delete'):cmd(state.selected.size?'Add to group':'Create group','assign'));
+}
 async function act(action,control=null) {
+  if(action==='groups')return showGroups(control?.dataset.group);
+  if(action==='group-command'){
+    const {command,group:id,member,direction}=control.dataset;
+    const result=await api('groups',{command,id,member,direction:Number(direction),name:$('#group-name').value,ids:[...state.selected]});
+    $('#modal').close();await refresh();
+    if(result.message)toast(result.message);
+    return showGroups(command==='delete'?null:id);
+  }
   if(action==='queue-storage'){
     if(state.offline)return toast('Reconnect to check storage');
     if($('#modal').open)$('#modal').close();
@@ -1093,6 +1113,7 @@ async function act(action,control=null) {
       body.copies=draft.copies;
     }
     Object.assign(body,readSubmissionOptions());
+    if($('#group-name')?.value) body.groupName=$('#group-name').value;
     const signature=JSON.stringify(body);
     if(state.httpSubmission?.signature!==signature)state.httpSubmission={signature,key:Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')};
     state.httpSubmitting=true;control.disabled=true;input.disabled=true;

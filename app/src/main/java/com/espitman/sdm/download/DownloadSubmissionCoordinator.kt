@@ -55,6 +55,7 @@ class DownloadSubmissionCoordinator(
     private val queueScheduler: DownloadQueueScheduler,
     private val clock: Clock = Clock.SystemClock,
     private val idFactory: IdFactory = IdFactory.Default,
+    private val groups: com.espitman.sdm.data.DownloadGroups? = null,
     private val destinationAllocator: DestinationAllocator = AppPrivateDestinationAllocator(
         directory = { directoryProvider.getDownloadsDirectory() },
     ),
@@ -67,7 +68,7 @@ class DownloadSubmissionCoordinator(
 
     private data class SubmissionKey(
         val url: String, val startNow: Boolean, val schedule: DownloadSchedule?, val limit: Long?,
-        val held: Boolean, val allocator: Identity, val session: Identity, val approvedCopyIds: Set<String>,
+        val groupName: String, val held: Boolean, val allocator: Identity, val session: Identity, val approvedCopyIds: Set<String>,
     )
 
     private val inFlightSubmissions = mutableMapOf<SubmissionKey, Deferred<SubmissionResult>>()
@@ -81,6 +82,7 @@ class DownloadSubmissionCoordinator(
         destinationAllocatorOverride: DestinationAllocator? = null,
         speedLimitBytesPerSecond: Long? = null,
         approvedCopyIds: Set<String> = emptySet(),
+        groupName: String = "",
     ): SubmissionResult {
         require(speedLimitBytesPerSecond == null || speedLimitBytesPerSecond > 0) { "Enter a positive speed limit" }
         val trimmedUrl = url.trim()
@@ -92,7 +94,7 @@ class DownloadSubmissionCoordinator(
         }
 
         val dedupeKey = SubmissionKey(validatedUrl, startNow, schedule, speedLimitBytesPerSecond,
-            deferUntilResumed, Identity(destinationAllocatorOverride), Identity(requestContext), approvedCopyIds.toSet())
+            groupName.trim(), deferUntilResumed, Identity(destinationAllocatorOverride), Identity(requestContext), approvedCopyIds.toSet())
         return coroutineScope {
             var myDeferred: Deferred<SubmissionResult>? = null
             var isLeader = false
@@ -104,7 +106,7 @@ class DownloadSubmissionCoordinator(
                     isLeader = false
                 } else {
                     val newDeferred = async {
-                        performSubmission(validatedUrl, requestContext, schedule, deferUntilResumed, destinationAllocatorOverride, speedLimitBytesPerSecond, dedupeKey.approvedCopyIds)
+                        performSubmission(validatedUrl, requestContext, schedule, deferUntilResumed, destinationAllocatorOverride, speedLimitBytesPerSecond, dedupeKey.approvedCopyIds, dedupeKey.groupName)
                     }
                     inFlightSubmissions[dedupeKey] = newDeferred
                     myDeferred = newDeferred
@@ -132,6 +134,7 @@ class DownloadSubmissionCoordinator(
         destinationAllocatorOverride: DestinationAllocator?,
         speedLimitBytesPerSecond: Long?,
         approvedCopyIds: Set<String>,
+        groupName: String,
     ): SubmissionResult {
         // 1. Retrieve metadata
         val metadataResult = try {
@@ -211,6 +214,7 @@ class DownloadSubmissionCoordinator(
                 )
 
                 // Persist a held download as PAUSED so unrelated scheduler events cannot start it.
+                if (groupName.isNotBlank()) requireNotNull(groups).assign(groupName, listOf(downloadId))
                 repository.insert(download)
                 persistedDownloadId = downloadId
                 BrowserRequestContextRegistry.put(downloadId, requestContext)

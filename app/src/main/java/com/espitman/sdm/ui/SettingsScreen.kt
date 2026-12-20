@@ -334,7 +334,7 @@ private fun ThemeChoice(title: String, subtitle: String, light: Boolean, selecte
 }
 
 @Composable
-private fun SheetButton(label: String, primary: Boolean, modifier: Modifier = Modifier, danger: Boolean = false, onClick: () -> Unit) {
+internal fun SheetButton(label: String, primary: Boolean, modifier: Modifier = Modifier, danger: Boolean = false, onClick: () -> Unit) {
     Surface(modifier = modifier.height(50.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick), shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, if (primary) SdmGold else SdmLine), color = if (primary) SdmGold else SdmSurfaceAlt, contentColor = if (primary) Color(0xFF080808) else if (danger) SdmDanger else SdmText) { Box(Modifier.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) { Text(label, fontSize = 13.sp, letterSpacing = 0.sp, fontWeight = FontWeight.ExtraBold) } }
 }
 

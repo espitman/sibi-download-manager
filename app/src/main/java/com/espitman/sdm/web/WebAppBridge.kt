@@ -335,6 +335,8 @@ class WebAppBridge(context: Context) {
                     com.espitman.sdm.storage.ContentResolverCompletedFileProbe(context),
                 ))
             }
+            request.method == "POST" && request.path == "/api/groups" ->
+                WebRouter.json(value = com.espitman.sdm.data.GroupCommands(context).perform(WebRouter.body(request)))
             request.method == "POST" && request.path == "/api/downloads/add" -> {
                 val body = WebRouter.body(request)
                 val links = body.getJSONArray("links")
@@ -376,7 +378,7 @@ class WebAppBridge(context: Context) {
                     when (val result = AppRepositories.submissionCoordinator(context).submit(url, body.optBoolean("startNow", true),
                         deferUntilResumed = !body.optBoolean("startNow", true),
                         destinationAllocatorOverride = destination, schedule = schedule, speedLimitBytesPerSecond = limit,
-                        approvedCopyIds = copyIds)) {
+                        groupName = body.optString("groupName"), approvedCopyIds = copyIds)) {
                         is com.espitman.sdm.download.SubmissionResult.Success -> results.put(JSONObject()
                             .put("id", result.download.id).put("name", result.download.fileName).put("accepted", true))
                         is com.espitman.sdm.download.SubmissionResult.Failure -> results.put(JSONObject().put("error", result.message))
@@ -652,6 +654,9 @@ class WebAppBridge(context: Context) {
                 .put("speedLabel", stats.speedValue + " " + stats.speedUnit)
                 .put("connections", stats.connections))
             .put("saveLocation", AppRepositories.saveLocation(context).current().displayLabel)
+            .put("groups", JSONArray(com.espitman.sdm.data.DownloadGroups.get(context).groups.value.map { group ->
+                group.copy(members = group.members.filter { member -> records.any { it.id == member } }).json()
+            }))
             .put("zone", java.time.ZoneId.systemDefault().id).put("downloads", downloads).put("settings", JSONObject()
                 .put("connections", settings.connections).put("simultaneous", settings.simultaneous)
                 .put("wifiOnly", settings.wifiOnly).put("retryCount", settings.retryCount).put("retryDelaySeconds", settings.retryDelaySeconds)

@@ -1,0 +1,85 @@
+package com.espitman.sdm.data
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+data class DownloadGroup(
+    val id: String,
+    val name: String,
+    val members: List<String>,
+) {
+    fun json() = JSONObject().put("id", id).put("name", name).put("members", JSONArray(members))
+
+    companion object {
+        fun read(row: JSONObject): DownloadGroup {
+            val ids = row.getJSONArray("members")
+            return DownloadGroup(row.getString("id"), row.getString("name"),
+                List(ids.length()) { ids.getString(it) })
+        }
+    }
+}
+
+/** Membership is separate from file ownership. Removing a group never touches a download. */
+class DownloadGroups internal constructor(initial: String, private val persist: (String) -> Unit) {
+    private val current = MutableStateFlow(JSONArray(initial).let { rows ->
+        List(rows.length()) { DownloadGroup.read(rows.getJSONObject(it)) }
+    })
+    val groups = current.asStateFlow()
+    fun named(name: String) = groups.value.firstOrNull { it.name.equals(name.trim(), true) }
+
+    private fun save(next: List<DownloadGroup>) {
+        persist(JSONArray(next.map { it.json() }).toString())
+        current.value = next
+    }
+
+    private fun checked(name: String) = name.trim().also {
+        require(it.length in 1..64 && it.none(Char::isISOControl)) { "Enter a group name of 1–64 characters" }
+    }
+
+    @Synchronized fun assign(name: String, ids: List<String>): DownloadGroup {
+        val label = checked(name)
+        val group = named(label) ?: DownloadGroup(UUID.randomUUID().toString(), label, emptyList())
+        val updated = group.copy(members = (group.members + ids).distinct())
+        val selected = ids.toSet()
+        val rows = groups.value.map {
+            if (it.id == group.id) updated else it.copy(members = it.members.filterNot(selected::contains))
+        }
+        save(if (group in groups.value) rows else rows + updated)
+        return updated
+    }
+
+    @Synchronized fun edit(id: String, transform: (DownloadGroup) -> DownloadGroup) {
+        val old = groups.value.firstOrNull { it.id == id } ?: error("Group no longer exists")
+        val next = transform(old)
+        require(next.id == id && old.members.containsAll(next.members) && next.members.distinct() == next.members)
+        val label = checked(next.name)
+        require(named(label)?.id?.let { it == id } != false) { "Group name already exists" }
+        save(groups.value.map { if (it.id == id) next.copy(name = label) else it })
+    }
+
+    fun move(id: String, member: String, direction: Int) = edit(id) { group ->
+        val list = group.members.toMutableList()
+        val index = list.indexOf(member)
+        require(direction in listOf(-1, 1) && index >= 0 && index + direction in list.indices)
+        java.util.Collections.swap(list, index, index + direction)
+        group.copy(members = list)
+    }
+
+    @Synchronized fun delete(id: String) = save(groups.value.filterNot { it.id == id })
+
+    companion object {
+        @Volatile private var instance: DownloadGroups? = null
+        fun get(context: Context): DownloadGroups = instance ?: synchronized(this) {
+            instance ?: run {
+                val prefs = context.applicationContext.getSharedPreferences("download_groups", Context.MODE_PRIVATE)
+                DownloadGroups(prefs.getString("groups", "[]")!!) {
+                    check(prefs.edit().putString("groups", it).commit()) { "Could not save groups" }
+                }.also { instance = it }
+            }
+        }
+    }
+}

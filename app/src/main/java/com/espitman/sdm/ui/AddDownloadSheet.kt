@@ -77,6 +77,7 @@ internal fun AddDownloadSheet(
     }
     var urlError by remember { mutableStateOf<String?>(null) }
     var schedule by remember { mutableStateOf<DownloadSchedule?>(null) }
+    var groupName by rememberSaveable { mutableStateOf("") }
     var scheduleOpen by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var submittedCount by remember { mutableIntStateOf(0) }
@@ -183,7 +184,7 @@ internal fun AddDownloadSheet(
         submittedCount = 0
         val outcome = submitDownloadLinks(links.urls, onProgress = { done, _ -> submittedCount = done }) { link ->
             coordinator.submit(link, startNow, if (links.urls.size == 1) selectedContext else null, schedule, destinationAllocatorOverride = allocator,
-                approvedCopyIds = copies[link].orEmpty())
+                approvedCopyIds = copies[link].orEmpty(), groupName = groupName)
         }
         val remaining = links.invalidLines + outcome.failedUrls
         skipUndo = null
@@ -411,6 +412,7 @@ internal fun AddDownloadSheet(
                             )
                         }
                     if (!url.trim().startsWith("magnet:", true) && android.net.Uri.parse(url.trim()).path?.endsWith(".torrent", true) != true) {
+                        GroupInput(groupName, "Group · optional", !isSubmitting) { groupName = it }
                         FolderChoice(folder, folderLabel, !isSubmitting, onToast, checkingFolder, { checkingFolder = it }) { uri, label ->
                             folder = uri
                             folderLabel = label
