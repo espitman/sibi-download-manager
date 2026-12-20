@@ -1,5 +1,8 @@
 package com.espitman.sdm.download
 
+import com.espitman.sdm.data.SiteProfiles
+import com.espitman.sdm.data.matchSite
+import com.espitman.sdm.domain.DownloadState
 import com.espitman.sdm.domain.Download
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -14,12 +17,25 @@ import java.util.concurrent.ConcurrentHashMap
 class IndividualSpeedLimiters(downloads: StateFlow<List<Download>>, scope: CoroutineScope, private val groups: DownloadGroups? = null) {
     private val buckets = ConcurrentHashMap<String, AggregateSpeedLimiter>()
     private val records = downloads
+    @Volatile private var siteLimits = emptyMap<String, Long>()
     init {
         scope.launch {
-            val policy = downloads.map { values -> values.associate { it.id to Triple(it.speedLimitBytesPerSecond, it.state, it.publication != null) } }
+            val policy = downloads.map { values -> values.associate { it.id to listOf(it.speedLimitBytesPerSecond, it.state, it.publication != null, it.url) } }
                 .distinctUntilChanged()
             val changes = if (groups == null) policy else policy.combine(groups.groups) { limits, _ -> limits }
-            changes.collect { limits ->
+            changes.combine(SiteProfiles.rows) { limits, rules -> limits to rules }.collect { (limits, rules) ->
+                siteLimits = if (rules.none { it.speedKiB != null }) emptyMap() else {
+                    val active = downloads.value.filter { it.publication == null &&
+                        (it.state == DownloadState.DOWNLOADING || it.state == DownloadState.CONNECTING) }
+                    buildMap {
+                        active.groupBy { rules.matchSite(it.url) }.forEach { (site, files) ->
+                            site?.speedKiB?.let { cap ->
+                                val share = (cap * 1024L / files.size).coerceAtLeast(1)
+                                files.forEach { put(it.id, share) }
+                            }
+                        }
+                    }
+                }
                 val ids = limits.keys
                 buckets.entries.forEach { (id, bucket) ->
                     bucket.notifyPolicyChanged()
@@ -30,7 +46,10 @@ class IndividualSpeedLimiters(downloads: StateFlow<List<Download>>, scope: Corou
     }
     fun forDownload(id: String): SpeedLimiter = buckets.computeIfAbsent(id) {
         AggregateSpeedLimiter(effectiveBytesPerSecond = {
-            groups?.limit(id, records.value) ?: records.value.firstOrNull { it.id == id }?.speedLimitBytesPerSecond
+            val rows = records.value
+            val row = rows.firstOrNull { it.id == id }
+            val base = groups?.limit(id, rows) ?: row?.speedLimitBytesPerSecond
+            siteLimits[id]?.let { minOf(it, base ?: Long.MAX_VALUE) } ?: base
         })
     }
 }

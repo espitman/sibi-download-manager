@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 
 @Stable
 internal class SettingsUiState {
+    var sites by mutableStateOf(false)
     var searchOpen by mutableStateOf(false)
     var query by mutableStateOf("")
 }
@@ -20,6 +21,7 @@ internal enum class SettingsSearchRow {
     AutoResume,
     AutomaticRetry,
     DailySchedule,
+    Sites,
     WifiOnly,
     SpeedLimit,
     WebPanel,
@@ -128,6 +130,7 @@ internal fun settingsSearchCatalog(
         subtitle = "Resume all and pause all at set times",
         synonyms = listOf("schedule", "timer", "daily", "pause all", "resume all"),
     ),
+    SettingsSearchItem(SettingsSearchRow.Sites, "DOWNLOAD BEHAVIOR", "Site profiles", "Download rules by domain", listOf("host", "headers", "referer", "user agent")),
     SettingsSearchItem(
         row = SettingsSearchRow.WifiOnly,
         groupTitle = "NETWORK",

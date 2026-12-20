@@ -11,7 +11,7 @@ data class AutomaticRetrySettings(val maxRetries: Int = 2, val delaySeconds: Int
         fun normalizeDelay(value: Int): Int = DELAYS.minBy { kotlin.math.abs(it.toLong() - value.toLong()) }
     }
     fun dueAt(download: Download): Long? {
-        if (download.state != DownloadState.FAILED || download.automaticRetryCount >= maxRetries ||
+        if (download.state != DownloadState.FAILED || download.automaticRetryCount >= (com.espitman.sdm.data.SiteProfiles.match(download.url)?.retries ?: maxRetries) ||
             !DownloadAutoRetryPolicy.isAutomaticallyRetryable(DownloadFailure.classify(download.error))) return null
         val failureAt = download.failedAtEpochMillis ?: download.updatedAtEpochMillis
         return failureAt + delaySeconds * 1_000L

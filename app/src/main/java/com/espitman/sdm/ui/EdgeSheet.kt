@@ -35,7 +35,7 @@ import com.espitman.sdm.ui.theme.*
 
 @Composable
 internal fun EdgeSheet(visible: Boolean, dismiss: () -> Unit, fixed: Boolean = false,
-    canDismiss: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    canDismiss: Boolean = true, fixedHeight: androidx.compose.ui.unit.Dp = 630.dp, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = { if (canDismiss) dismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
@@ -73,7 +73,7 @@ internal fun EdgeSheet(visible: Boolean, dismiss: () -> Unit, fixed: Boolean = f
                             CornerRadius(radius - stroke / 2), style = Stroke(stroke))
                     }
                 }.navigationBarsPadding().displayCutoutPadding()
-                    .then(if (fixed) Modifier.height(630.dp) else Modifier.heightIn(max = 680.dp))) {
+                    .then(if (fixed) Modifier.height(fixedHeight) else Modifier.heightIn(max = 680.dp))) {
                     Box(Modifier.fillMaxWidth().height(36.dp)
                         .semantics { if (canDismiss) dismiss { dismiss(); true } }
                         .draggable(drag, Orientation.Vertical, enabled = canDismiss && visible,

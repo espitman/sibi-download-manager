@@ -205,7 +205,7 @@ class DownloadTransferEngine(
         val segmentPlan = preservedSegments ?: if (avoidMerge) null else SegmentedTransferPolicy.plan(
             download = existingDownload,
             resumeOffset = resumeOffset,
-            segmentCount = segmentCount(),
+            segmentCount = com.espitman.sdm.data.SiteProfiles.match(existingDownload.url)?.connections ?: segmentCount(),
         )
         if (segmentPlan != null) {
             val segmentedTotalBytes = existingDownload.totalBytes

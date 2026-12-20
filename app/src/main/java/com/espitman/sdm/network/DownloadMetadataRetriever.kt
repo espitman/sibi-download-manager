@@ -150,6 +150,7 @@ class HttpDownloadMetadataRetriever(
                 .url(currentUrl)
                 .method(currentMethod, null)
                 .header("Accept-Encoding", "identity")
+            requestBuilder.siteHeaders(initialUrl, currentUrl)
             requestContext?.headersFor(currentUrl)?.forEach { (name, value) ->
                 requestBuilder.header(name, value)
             }

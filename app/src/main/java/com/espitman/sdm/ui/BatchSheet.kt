@@ -155,6 +155,7 @@ internal fun ColumnScope.BatchTab(initial: String, initialGroup: String, initial
                     FolderChoice(folder, label, enabled, toast, checkingFolder, { checkingFolder = it }) { uri, name ->
                         folder = uri; label = name
                     }
+                    SiteDestinationPreview(rows.filter { it.selected }.map { it.url }, group, folder, label, true)
                     BatchField("Filename pattern", pattern, enabled) { pattern = it }
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         BatchChip(if (selected == rows.size) "Select none" else "Select all", false, enabled) {

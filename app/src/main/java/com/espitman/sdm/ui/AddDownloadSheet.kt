@@ -428,6 +428,7 @@ internal fun AddDownloadSheet(
                 folder = uri
                 folderLabel = label
             }
+            SiteDestinationPreview(parsedLinks.urls, groupName, folder, folderLabel)
         }
         if (requestContext != null) BrowserSessionConsent(useBrowserSession, retainBrowserSession, requestContext.isPrivate, !isSubmitting, { useBrowserSession = it }, { retainBrowserSession = it })
         }

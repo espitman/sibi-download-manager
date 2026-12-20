@@ -59,16 +59,28 @@ object BrowserRequestContextRegistry {
     @Synchronized fun remove(downloadId: String) { store?.remove(downloadId); byDownloadId.remove(downloadId) }
 }
 
+internal fun okhttp3.Request.Builder.siteHeaders(initialUrl: String, currentUrl: String,
+    rule: com.espitman.sdm.data.SiteProfile? = com.espitman.sdm.data.SiteProfiles.match(initialUrl)) {
+    val profile = rule ?: return
+    val origin = initialUrl.toHttpUrlOrNull() ?: return
+    if (!origin.sameOrigin(currentUrl.toHttpUrlOrNull() ?: return)) return
+    if (profile.agent.isNotBlank()) header("User-Agent", profile.agent)
+    if (profile.referer.isNotBlank()) header("Referer", profile.referer)
+}
+
 class ScopedRequestContextInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        val context = request.tag(ScopedRequestContext::class.java) ?: return chain.proceed(request)
+        val context = request.tag(ScopedRequestContext::class.java)
+        val initialUrl = chain.call().request().url.toString()
+        if (context == null && com.espitman.sdm.data.SiteProfiles.match(initialUrl) == null) return chain.proceed(request)
         val builder = request.newBuilder()
             .removeHeader("Cookie")
             .removeHeader("Authorization")
             .removeHeader("Proxy-Authorization")
             .removeHeader("Referer")
-        context.headersFor(request.url.toString()).forEach { (name, value) -> builder.header(name, value) }
+        builder.siteHeaders(initialUrl, request.url.toString())
+        context?.headersFor(request.url.toString())?.forEach { (name, value) -> builder.header(name, value) }
         return chain.proceed(builder.build())
     }
 }

@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,42 +64,46 @@ internal fun DailyBulkScheduleSheet(
     var pauseMinute by remember { mutableIntStateOf(settings.dailyPauseMinute) }
     var editing by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf(false) }
-    SettingsSheet(
-        icon = SdmIcons.Schedule,
-        eyebrow = "DOWNLOAD BEHAVIOR",
-        title = "Scheduled downloads",
-        description = "Resume and pause all downloads at your chosen times every day.",
-        onDismiss = onDismiss,
-        visible = visible,
-    ) {
-        Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ScheduleOption("Off", !enabled, Modifier.weight(1f)) { enabled = false }
-            ScheduleOption("Daily", enabled, Modifier.weight(1f)) { enabled = true }
+    EdgeSheet(visible, onDismiss) {
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SettingIcon(SdmIcons.Schedule)
+                Column(Modifier.weight(1f)) {
+                    Text("Scheduled downloads", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Resume and pause all downloads at your chosen times every day.",
+                        color = SdmMuted, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScheduleOption("Off", !enabled, Modifier.weight(1f)) { enabled = false }
+                ScheduleOption("Daily", enabled, Modifier.weight(1f)) { enabled = true }
+            }
+            if (enabled) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarm?.canScheduleExactAlarms() == false) {
+                    Text("Android may run this schedule late until precise alarms are allowed.",
+                        color = SdmMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
+                    Text("Allow precise timing", color = SdmGoldHigh, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 6.dp).clickable {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                })
+                            }
+                        })
+                }
+                DailyTimeRow("Resume all", resumeMinute, editing == "resume", Modifier.padding(top = 14.dp)) {
+                    editing = if (editing == "resume") null else "resume"
+                }
+                if (editing == "resume") TimeChoice(resumeMinute) { resumeMinute = it; error = false }
+                DailyTimeRow("Pause all", pauseMinute, editing == "pause", Modifier.padding(top = 9.dp)) {
+                    editing = if (editing == "pause") null else "pause"
+                }
+                if (editing == "pause") TimeChoice(pauseMinute) { pauseMinute = it; error = false }
+                if (error) Text("Choose two different times", color = SdmDanger, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+            }
         }
-        if (enabled) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarm?.canScheduleExactAlarms() == false) {
-                Text("Android may run this schedule late until precise alarms are allowed.",
-                    color = SdmMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
-                Text("Allow precise timing", color = SdmGoldHigh, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 6.dp).clickable {
-                        runCatching {
-                            context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                                data = Uri.parse("package:${context.packageName}")
-                            })
-                        }
-                    })
-            }
-            DailyTimeRow("Resume all", resumeMinute, editing == "resume", Modifier.padding(top = 14.dp)) {
-                editing = if (editing == "resume") null else "resume"
-            }
-            if (editing == "resume") TimeChoice(resumeMinute) { resumeMinute = it; error = false }
-            DailyTimeRow("Pause all", pauseMinute, editing == "pause", Modifier.padding(top = 9.dp)) {
-                editing = if (editing == "pause") null else "pause"
-            }
-            if (editing == "pause") TimeChoice(pauseMinute) { pauseMinute = it; error = false }
-            if (error) Text("Choose two different times", color = SdmDanger, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 17.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 17.dp, bottom = 22.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ScheduleOption("Cancel", false, Modifier.weight(1f), onDismiss)
             ScheduleOption("Save schedule", true, Modifier.weight(1.35f)) {
                 if (resumeMinute == pauseMinute) error = true

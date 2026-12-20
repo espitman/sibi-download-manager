@@ -36,6 +36,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -72,6 +73,7 @@ object AppRepositories {
     @Volatile private var saveLocationStorageCapacity: SaveLocationStorageCapacity? = null
 
     fun downloads(context: Context): DownloadRepository {
+        SiteProfiles.init(context)
         BrowserRequestContextRegistry.initialize(context)
         return downloadRepository ?: synchronized(this) {
             downloadRepository ?: SqliteDownloadRepository(context.applicationContext).also { downloadRepository = it }
@@ -273,11 +275,15 @@ object AppRepositories {
                 retryCollectorStarted = true
                 val coordinator = retryCoordinator!!
                 restrictionScope.launch {
+                    SiteProfiles.rows.map { rows -> rows.map { Triple(it.domain, it.subdomains, it.slots) } }
+                        .distinctUntilChanged().drop(1).collect { queueScheduler!!.schedule() }
+                }
+                restrictionScope.launch {
                     combine(
                         downloads(appContext).downloads.map { rows -> rows.filter { it.state == com.espitman.sdm.domain.DownloadState.FAILED } }.distinctUntilChanged(),
                         SettingsRepository.get(appContext).settings.map { it.automaticRetry() to it.wifiOnly }.distinctUntilChanged(),
-                        connectivityMonitor!!.connectivity,
-                    ) { _, _, _ -> Unit }.collectLatest {
+                        connectivityMonitor!!.connectivity, SiteProfiles.rows,
+                    ) { _, _, _, _ -> Unit }.collectLatest {
                         while (true) {
                             val next = coordinator.apply() ?: break
                             delay((next - System.currentTimeMillis()).coerceAtLeast(100L))

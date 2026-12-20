@@ -185,11 +185,15 @@ class DownloadSubmissionCoordinator(
             try {
                 val prepared = groups?.prepare(groupName)
                 val group = prepared?.first
+                val site = com.espitman.sdm.data.SiteProfiles.match(validatedUrl)
                 val allocated = withContext(Dispatchers.IO) {
                     val saved = if (destinationAllocatorOverride == null && prepared != null &&
                         (prepared.first.folder != null || prepared.second.isNotEmpty()))
                         requireNotNull(groupFolder)(prepared.first.folder, prepared.first.folderLabel, prepared.second) else null
-                    (destinationAllocatorOverride ?: saved ?: destinationAllocator).allocate(requestedName ?: metadata.suggestedFilename, metadata.contentType)
+                    val target = destinationAllocatorOverride ?: saved ?: site?.folder?.let {
+                        requireNotNull(groupFolder)(it, site.label, emptyList())
+                    } ?: destinationAllocator
+                    target.allocate(requestedName ?: (site?.prefix.orEmpty() + metadata.suggestedFilename), metadata.contentType)
                 }
                 reservedTempFile = allocated.partFile
                 require(requestedName == null || allocated.fileName == requestedName) { "Filename already used. Change the name and retry." }
@@ -199,7 +203,7 @@ class DownloadSubmissionCoordinator(
 
                 val download = Download(
                     id = downloadId,
-                    url = metadata.url,
+                    url = if (site == null) metadata.url else validatedUrl,
                     sourceKey = if (requestContext != null) com.espitman.sdm.domain.SESSION_ONLY
                         else com.espitman.sdm.domain.sourceKey(validatedUrl),
                     fileName = allocated.fileName,

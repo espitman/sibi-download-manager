@@ -56,6 +56,7 @@ internal fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val repository = remember(context) { SettingsRepository.get(context) }
     val settings by repository.settings.collectAsState()
+    if (uiState.sites) SiteProfilesSheet(onToast) { uiState.sites = false }
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.1.0" }
     val connections = settings.connections
     val simultaneous = settings.simultaneous
@@ -131,6 +132,12 @@ internal fun SettingsScreen(
                         }
                         add(SettingsSearchRow.DailySchedule) {
                             ValueRow(SdmIcons.Schedule, "Scheduled downloads", "Daily resume all and pause all", if (settings.dailyBulkScheduleEnabled) "On" else "Off", chevron = true) { overlay = SettingsOverlay.DailySchedule }
+                        }
+                        add(SettingsSearchRow.Sites) {
+                            ValueRow(SdmIcons.Language, "Site profiles", "Download rules by domain", chevron = true) {
+                                closeSettingsSearch(uiState)
+                                uiState.sites = true
+                            }
                         }
                     }
                 }
@@ -430,12 +437,12 @@ private fun FilteredSettingsGroup(
 @Composable private fun AccountCard() { Card(colors = CardDefaults.cardColors(containerColor = SdmSurface), border = BorderStroke(1.dp, Color(0xFFD4AF37).copy(alpha = .3f)), shape = RoundedCornerShape(20.dp)) { Row(Modifier.fillMaxWidth().padding(19.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Box(Modifier.size(50.dp).background(sdmColor(0xFF191914, 0xFFF2EAD2), RoundedCornerShape(15.dp)).border(1.dp, Color(0xFFD4AF37).copy(alpha = .5f), RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) { Text("SD", color = SdmGoldHigh, fontWeight = FontWeight.Black, fontSize = 16.sp) }; Column(Modifier.weight(1f)) { Text("SDM PREMIUM", color = SdmGoldHigh, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.43.sp); Text("Sibi Download Manager", fontSize = 18.sp, fontWeight = FontWeight.Bold); Text("High-speed downloads with private browsing and smart resume.", color = SdmMuted, fontSize = 11.sp, lineHeight = 15.95.sp, modifier = Modifier.padding(top = 5.dp)); Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(6.dp).background(SdmSuccess, CircleShape)); Spacer(Modifier.width(6.dp)); Text("All systems ready", color = SdmSuccess, fontSize = 10.sp, fontWeight = FontWeight.Bold) } } } } }
 
 @Composable private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) { Column(Modifier.padding(top = 22.dp)) { Text(title, color = SdmMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.43.sp, modifier = Modifier.padding(bottom = 12.dp)); Card(colors = CardDefaults.cardColors(containerColor = SdmSurface), border = BorderStroke(1.dp, SdmLine), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(), content = content) } }
-@Composable private fun SettingDivider() = HorizontalDivider(color = SdmLine, thickness = 1.dp)
-@Composable private fun SettingIcon(icon: ImageVector) { Box(Modifier.size(36.dp).background(sdmColor(0xFF1D1E1F, 0xFFF2EAD2), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) { Icon(icon, null, tint = SdmGoldHigh, modifier = Modifier.size(18.dp)) } }
+@Composable internal fun SettingDivider() = HorizontalDivider(color = SdmLine, thickness = 1.dp)
+@Composable internal fun SettingIcon(icon: ImageVector) { Box(Modifier.size(36.dp).background(sdmColor(0xFF1D1E1F, 0xFFF2EAD2), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) { Icon(icon, null, tint = SdmGoldHigh, modifier = Modifier.size(18.dp)) } }
 @Composable private fun RowScope.SettingCopy(title: String, subtitle: String) { Column(Modifier.weight(1f)) { Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold); Text(subtitle, color = SdmMuted, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 3.dp)) } }
 
 @Composable
-private fun ValueRow(icon: ImageVector, title: String, subtitle: String, value: String = "", chevron: Boolean = false, themeSwatch: Boolean = false, lightSwatch: Boolean = false, onClick: (() -> Unit)? = null) {
+internal fun ValueRow(icon: ImageVector, title: String, subtitle: String, value: String = "", chevron: Boolean = false, themeSwatch: Boolean = false, lightSwatch: Boolean = false, onClick: (() -> Unit)? = null) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val clickModifier = if (onClick != null) Modifier.background(if (pressed) sdmColor(0xFF20211F, 0xFFECE8DF) else Color.Transparent).clickable(interaction, null, role = Role.Button, onClick = onClick) else Modifier
