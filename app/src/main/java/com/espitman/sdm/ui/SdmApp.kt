@@ -33,6 +33,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.Description
@@ -263,6 +268,7 @@ fun SdmApp(
             if (selectedDownloadId == null) {
                 BottomNavigation(
                     selected = destination,
+                    browserNavigation = browserHeader?.navigation?.takeIf { destination == Destination.Browser },
                     onSelect = {
                         if (it == Destination.Add) showAddDownload = true
                         else {
@@ -414,13 +420,24 @@ private val BottomNavigationGap = 12.dp
 internal val BottomNavigationHeight = 98.dp + BottomNavigationGap
 
 @Composable
-internal fun BottomNavigation(selected: Destination, onSelect: (Destination) -> Unit, modifier: Modifier = Modifier) {
+internal fun BottomNavigation(
+    selected: Destination,
+    onSelect: (Destination) -> Unit,
+    modifier: Modifier = Modifier,
+    browserNavigation: BrowserNavigationState? = null,
+) {
+    val collapsed = browserNavigation?.expanded == false
+    val expansion by animateFloatAsState(
+        targetValue = if (collapsed) 0f else 1f,
+        animationSpec = tween(240),
+        label = "Browser navigation",
+    )
     val inactive = sdmColor(0xFF898C8F, 0xFF77736A)
     val background = SdmSurface
     val edge = sdmColor(0x72D4AF37, 0x304B4431)
     val bottomInset = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
     val density = LocalDensity.current
-    val addOffset = 5.dp
+    val addOffset = 5.dp + 33.dp * (1f - expansion)
     val glow = SdmGold.copy(alpha = .23f)
     val barPaint = remember(density, background, glow) {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -428,69 +445,78 @@ internal fun BottomNavigation(selected: Destination, onSelect: (Destination) -> 
             with(density) { setShadowLayer(7.dp.toPx(), 0f, 0f, glow.toArgb()) }
         }
     }
-    Box(modifier.fillMaxWidth().height(BottomNavigationHeight + bottomInset)
+    BoxWithConstraints(modifier.fillMaxWidth().height(BottomNavigationHeight + bottomInset)
         .padding(start = 8.dp, end = 8.dp, bottom = bottomInset + BottomNavigationGap)) {
-        Canvas(Modifier.fillMaxSize()) {
-            val top = 26.dp.toPx()
-            val corner = 27.dp.toPx()
-            val center = size.width / 2f
-            val halfNotch = 68.dp.toPx()
-            val depth = 34.dp.toPx()
-            val path = Path().apply {
-                val lowerCorner = 16.dp.toPx()
-                moveTo(0f, size.height - lowerCorner)
-                lineTo(0f, top + corner)
-                quadraticTo(0f, top, corner, top)
-                lineTo(center - halfNotch, top)
-                cubicTo(center - 46.dp.toPx(), top, center - 40.dp.toPx(), top + depth, center, top + depth)
-                cubicTo(center + 40.dp.toPx(), top + depth, center + 46.dp.toPx(), top, center + halfNotch, top)
-                lineTo(size.width - corner, top)
-                quadraticTo(size.width, top, size.width, top + corner)
-                lineTo(size.width, size.height - lowerCorner)
-                quadraticTo(size.width, size.height, size.width - lowerCorner, size.height)
-                lineTo(lowerCorner, size.height)
-                quadraticTo(0f, size.height, 0f, size.height - lowerCorner)
-                close()
+        val buttonX = (maxWidth / 2 - 34.dp) * (1f - expansion)
+        if (expansion > 0f) Box(Modifier.fillMaxSize().graphicsLayer {
+            translationX = buttonX.toPx()
+            scaleX = .14f + .86f * expansion
+            scaleY = .65f + .35f * expansion
+            translationY = 12.dp.toPx() * (1f - expansion)
+            alpha = (expansion * 1.5f).coerceAtMost(1f)
+        }) {
+            Canvas(Modifier.fillMaxSize()) {
+                val top = 26.dp.toPx()
+                val corner = 27.dp.toPx()
+                val center = size.width / 2f
+                val halfNotch = 68.dp.toPx()
+                val depth = 34.dp.toPx()
+                val path = Path().apply {
+                    val lowerCorner = 16.dp.toPx()
+                    moveTo(0f, size.height - lowerCorner)
+                    lineTo(0f, top + corner)
+                    quadraticTo(0f, top, corner, top)
+                    lineTo(center - halfNotch, top)
+                    cubicTo(center - 46.dp.toPx(), top, center - 40.dp.toPx(), top + depth, center, top + depth)
+                    cubicTo(center + 40.dp.toPx(), top + depth, center + 46.dp.toPx(), top, center + halfNotch, top)
+                    lineTo(size.width - corner, top)
+                    quadraticTo(size.width, top, size.width, top + corner)
+                    lineTo(size.width, size.height - lowerCorner)
+                    quadraticTo(size.width, size.height, size.width - lowerCorner, size.height)
+                    lineTo(lowerCorner, size.height)
+                    quadraticTo(0f, size.height, 0f, size.height - lowerCorner)
+                    close()
+                }
+                drawContext.canvas.nativeCanvas.drawPath(path.asAndroidPath(), barPaint)
+                drawPath(path, edge, style = Stroke(width = 1.dp.toPx()))
             }
-            drawContext.canvas.nativeCanvas.apply {
-                drawPath(path.asAndroidPath(), barPaint)
-                drawCircle(center, (addOffset + 30.dp).toPx(), 26.dp.toPx(), barPaint)
-            }
-            drawPath(path, edge, style = Stroke(width = 1.dp.toPx()))
-        }
-        Row(
-            Modifier.fillMaxWidth().align(Alignment.BottomCenter).height(64.dp).padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Destination.entries.forEach { item ->
-                if (item == Destination.Add) {
-                    Spacer(Modifier.weight(1f))
-                } else {
-                    val active = selected == item
-                    Column(
-                        Modifier.weight(1f).height(60.dp).clip(RoundedCornerShape(20.dp))
-                            .clickable { onSelect(item) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        val gold = SdmGoldHigh
-                        val iconSize = Modifier.size(23.dp)
-                        Icon(
-                            item.icon, contentDescription = item.label, tint = if (active) gold else inactive,
-                            modifier = if (!active) iconSize else iconSize.drawWithCache {
-                                val radius = 19.dp.toPx()
-                                val halo = Brush.radialGradient(
-                                    listOf(gold.copy(alpha = .22f), gold.copy(alpha = .12f), gold.copy(alpha = 0f)),
-                                    radius = radius,
-                                )
-                                onDrawBehind { drawCircle(halo, radius) }
-                            },
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(item.label, color = if (active) SdmGoldHigh else inactive, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium)
+            Row(
+                Modifier.fillMaxWidth().align(Alignment.BottomCenter).height(64.dp).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Destination.entries.forEach { item ->
+                    if (item == Destination.Add) {
+                        Spacer(Modifier.weight(1f))
+                    } else {
+                        val active = selected == item
+                        Column(
+                            Modifier.weight(1f).height(60.dp).clip(RoundedCornerShape(20.dp))
+                                .clickable { onSelect(item) },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            val gold = SdmGoldHigh
+                            val iconSize = Modifier.size(23.dp)
+                            Icon(
+                                item.icon, contentDescription = item.label, tint = if (active) gold else inactive,
+                                modifier = if (!active) iconSize else iconSize.drawWithCache {
+                                    val radius = 19.dp.toPx()
+                                    val halo = Brush.radialGradient(
+                                        listOf(gold.copy(alpha = .22f), gold.copy(alpha = .12f), gold.copy(alpha = 0f)),
+                                        radius = radius,
+                                    )
+                                    onDrawBehind { drawCircle(halo, radius) }
+                                },
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(item.label, color = if (active) SdmGoldHigh else inactive, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium)
+                        }
                     }
                 }
             }
+        }
+        Canvas(Modifier.fillMaxSize()) {
+            drawContext.canvas.nativeCanvas.drawCircle(size.width / 2f + buttonX.toPx(), (addOffset + 30.dp).toPx(), 26.dp.toPx(), barPaint)
         }
         val addPress = remember { MutableInteractionSource() }
         val wave = remember { Animatable(0f) }
@@ -510,8 +536,10 @@ internal fun BottomNavigation(selected: Destination, onSelect: (Destination) -> 
             }
         }
         Column(
-            Modifier.align(Alignment.TopCenter).offset(y = addOffset).width(84.dp)
-                .clickable(interactionSource = addPress, indication = null) { onSelect(Destination.Add) },
+            Modifier.align(Alignment.TopCenter).absoluteOffset(x = buttonX, y = addOffset).width(if (collapsed) 60.dp else 84.dp)
+                .clickable(interactionSource = addPress, indication = null) {
+                    if (collapsed) browserNavigation?.expanded = true else onSelect(Destination.Add)
+                },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.size(60.dp).padding(4.dp).clip(CircleShape).background(SdmGold)
@@ -525,9 +553,13 @@ internal fun BottomNavigation(selected: Destination, onSelect: (Destination) -> 
                     drawContent()
                 },
                 contentAlignment = Alignment.Center) {
-                Icon(SdmIcons.Add, contentDescription = "Add download", tint = Color(0xFF080808), modifier = Modifier.size(27.dp))
+                Crossfade(collapsed, animationSpec = tween(150), label = "Navigation icon") { menu ->
+                    Icon(if (menu) Icons.Rounded.GridView else SdmIcons.Add,
+                        contentDescription = if (menu) "Show navigation" else "Add download",
+                        tint = Color(0xFF080808), modifier = Modifier.size(27.dp))
+                }
             }
-            Text("Add", color = SdmGoldHigh, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 5.dp))
+            if (expansion > 0f) Text("Add", color = SdmGoldHigh.copy(alpha = expansion), fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 5.dp))
         }
     }
 }

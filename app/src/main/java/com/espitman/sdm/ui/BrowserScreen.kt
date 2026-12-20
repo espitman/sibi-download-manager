@@ -13,6 +13,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebStorage
 import android.webkit.WebView
+import android.webkit.WebChromeClient
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -97,7 +98,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+internal class BrowserNavigationState {
+    var expanded by mutableStateOf(false)
+}
+
 internal class BrowserHeader(
+    val navigation: BrowserNavigationState?,
     val count: Int,
     val privateMode: Boolean,
     val openTabs: () -> Unit,
@@ -137,7 +143,15 @@ internal fun BrowserScreen(
     var addressFocused by remember { mutableStateOf(false) }
     var currentUrl by remember { mutableStateOf(tabs.active.url) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var pageProgress by remember { mutableIntStateOf(100) }
     val webViews = remember { mutableMapOf<String, WebView>() }
+    val navigation = remember { BrowserNavigationState() }
+    val pullRefresh = remember { BrowserPullRefresh() }
+    LaunchedEffect(tabs.activeId, currentUrl == null) {
+        navigation.expanded = false
+        pullRefresh.refreshing = false
+        pullRefresh.progress = 0f
+    }
     var loadFailure by remember { mutableStateOf<BrowserLoadFailure?>(null) }
     var submittedAddress by remember { mutableIntStateOf(0) }
     var pendingNavigation by remember { mutableStateOf<BrowserPendingNavigation?>(null) }
@@ -235,6 +249,7 @@ internal fun BrowserScreen(
         if (resolved == null) onToast("Enter a web address or search term")
         resolved?.let { url ->
             submittedAddress++
+            pageProgress = 0
             loadFailure = null
             currentUrl = url
             address = TextFieldValue(url)
@@ -272,6 +287,7 @@ internal fun BrowserScreen(
         hideAddressChrome()
         val id = tabs.activeId
         webViews.remove(id)?.let { view ->
+            view.webChromeClient = null
             view.webViewClient = WebViewClient()
             view.stopLoading()
             view.destroy()
@@ -302,6 +318,7 @@ internal fun BrowserScreen(
         currentUrl = active.url
         address = TextFieldValue(active.url.orEmpty())
         webView = webViews[id]
+        pageProgress = webView?.progress ?: 100
         canForward = webView?.canGoForward() == true
         loadFailure = null
         tabsOpen = false
@@ -321,12 +338,13 @@ internal fun BrowserScreen(
     fun closeTab(id: String) {
         if (tabs.tabs.size == 1) { home(); tabsOpen = false; return }
         hideAddressChrome()
-        webViews.remove(id)?.let { it.webViewClient = WebViewClient(); it.destroy() }
+        webViews.remove(id)?.let { it.webChromeClient = null; it.webViewClient = WebViewClient(); it.destroy() }
         replaceTabs(tabs.close(id))
         val active = tabs.active
         currentUrl = active.url
         address = TextFieldValue(active.url.orEmpty())
         webView = webViews[active.id]
+        pageProgress = webView?.progress ?: 100
         loadFailure = null
     }
 
@@ -365,8 +383,9 @@ internal fun BrowserScreen(
 
     Column(Modifier.fillMaxSize().background(SdmBackground)) {
         val landing = currentUrl == null
-        DisposableEffect(tabs.tabs.size, tabs.active.isPrivate) {
+        DisposableEffect(tabs.tabs.size, tabs.active.isPrivate, landing) {
             onHeaderChange(BrowserHeader(
+                navigation = if (landing) null else navigation,
                 count = tabs.tabs.size,
                 privateMode = tabs.active.isPrivate,
                 openTabs = { hideAddressChrome(); tabsOpen = true },
@@ -496,7 +515,9 @@ internal fun BrowserScreen(
                 }
             }
         }
-        if (!landing) androidx.compose.material3.HorizontalDivider(color = SdmLine, thickness = 1.dp)
+        if (!landing) key(tabs.activeId) {
+            BrowserLoadingBar(if (loadFailure == null) pageProgress else 100)
+        }
 
         if (findOpen) {
             Row(
@@ -545,7 +566,11 @@ internal fun BrowserScreen(
                     add = { addFavorite = true; libraryOpen = true },
                     seeHistory = { historyOpen = true }, downloads = onOpenDownloads)
             } else {
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().browserPullRefresh(
+                    pullRefresh,
+                    atTop = { !addressFocused && webView?.canScrollVertically(-1) == false },
+                    reload = { navigation.expanded = false; loadFailure = null; webView?.reload() },
+                )) {
                     key(tabs.activeId) { AndroidView(
                         factory = { context ->
                             val tabId = tabs.activeId
@@ -553,6 +578,9 @@ internal fun BrowserScreen(
                             val hosted = webViews[tabId] ?: WebView(context).apply {
                                 val tabDesktop = tabs.tabs.firstOrNull { it.id == tabId }?.desktopSite == true
                                 configureBrowserWebView(this, tabIsPrivate, tabDesktop)
+                                setOnScrollChangeListener { _, _, y, _, previousY ->
+                                    if (y != previousY && tabsRef[0].activeId == tabId) navigation.expanded = false
+                                }
                                 setOnLongClickListener {
                                     val hit = hitTestResult
                                     val target = hit.extra
@@ -582,6 +610,13 @@ internal fun BrowserScreen(
                                         ),
                                     )
                                 }
+                                webChromeClient = object : WebChromeClient() {
+                                    override fun onProgressChanged(view: WebView, newProgress: Int) {
+                                        if (view === webView && tabId == tabsRef[0].activeId) {
+                                            pageProgress = newProgress
+                                        }
+                                    }
+                                }
                                 webViewClient = object : WebViewClient() {
                                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                         val link = request.url.toString()
@@ -607,6 +642,7 @@ internal fun BrowserScreen(
                                     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                                         val snapshot = tabsRef[0]
                                         if (BrowserWebViewCallbackPolicy.appliesToActiveChrome(tabId, snapshot.activeId)) {
+                                            navigation.expanded = false
                                             loadFailure = null
                                             canForward = view.canGoForward()
                                             currentUrl = url
@@ -623,6 +659,7 @@ internal fun BrowserScreen(
                                     }
 
                                     override fun onPageFinished(view: WebView, url: String) {
+                                        if (view === webView) pullRefresh.refreshing = false
                                         val snapshot = tabsRef[0]
                                         if (BrowserWebViewCallbackPolicy.appliesToActiveChrome(tabId, snapshot.activeId)) {
                                             canForward = view.canGoForward()
@@ -652,6 +689,7 @@ internal fun BrowserScreen(
                                                 request.isForMainFrame,
                                             )
                                         ) return
+                                        pullRefresh.refreshing = false
                                         loadFailure = BrowserLoadFailure(
                                             request.url.toString(),
                                             browserFailureMessage(error.errorCode, error.description?.toString()),
@@ -672,6 +710,7 @@ internal fun BrowserScreen(
                                                 request.isForMainFrame,
                                             )
                                         ) return
+                                        pullRefresh.refreshing = false
                                         loadFailure = BrowserLoadFailure(
                                             request.url.toString(),
                                             "The page returned error ${errorResponse.statusCode}.",
@@ -680,6 +719,7 @@ internal fun BrowserScreen(
                                 }
                                 webView = this
                                 webViews[tabId] = this
+                                pageProgress = 0
                                 loadUrl(currentUrl!!)
                                 if (BrowserWebViewCallbackPolicy.shouldConsumePendingNavigation(pendingNavigation, tabId)) {
                                     pendingNavigation = null
@@ -701,6 +741,7 @@ internal fun BrowserScreen(
                         },
                         modifier = Modifier.fillMaxSize(),
                     ) }
+                    BrowserRefreshIndicator(pullRefresh)
                     loadFailure?.let { failure ->
                         BrowserFailureCard(failure.message) {
                             loadFailure = null
