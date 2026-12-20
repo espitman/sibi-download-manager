@@ -400,9 +400,9 @@ internal fun BrowserScreen(
             },
             onSettings = { menuOpen = false; settingsOpen = true },
         )
-        if (landing && !addressFocused) AppHeader("Browser", privateMode = tabs.active.isPrivate, showSearch = false, showMore = false, trailing = controls)
+        AppHeader("Browser", privateMode = tabs.active.isPrivate, showSearch = false, showMore = false, trailing = controls)
         val compact = !landing && !addressFocused
-        Row(Modifier.fillMaxWidth().padding(top = if (landing && !addressFocused) 0.dp else designHeaderTopSpace())
+        Row(Modifier.fillMaxWidth()
             .padding(horizontal = if (compact) 2.dp else if (addressFocused) 8.dp else 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (compact) IconButton(onClick = ::home, modifier = Modifier.size(44.dp)) {
@@ -481,7 +481,6 @@ internal fun BrowserScreen(
                 IconButton(onClick = { addTab(tabs.active.isPrivate) }, modifier = Modifier.size(42.dp)) {
                     Icon(SdmIcons.Add, "New tab", Modifier.size(22.dp), tint = SdmText)
                 }
-                controls()
             }
         }
         if (!landing) androidx.compose.material3.HorizontalDivider(color = SdmLine, thickness = 1.dp)
