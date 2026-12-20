@@ -642,8 +642,12 @@ class WebAppBridge(context: Context) {
         val running = (0 until downloads.length()).map { downloads.getJSONObject(it) }.filter { it.getString("id") in active }
         val stats = downloadStatusCardValues(records, 0, running.sumOf { it.getLong("speed") }, settings.connections)
         val panelTabs = JSONArray(DownloadCategory.entries.map { category ->
-            JSONObject().put("key", category.label.lowercase()).put("label", category.label)
-                .put("count", tabs.counts.getValue(category)).put("ids", JSONArray(tabs.ids.getValue(category)))
+            val layout = groupLayout(tabs.ids.getValue(category), com.espitman.sdm.data.DownloadGroups.get(context).groups.value, records)
+            JSONObject().put("headers", JSONObject(layout.headers.mapValues { (_, h) ->
+                JSONObject().put("id", h.id).put("name", h.name).put("summary", h.summary)
+                    .put("progress", h.progress?.let { "$it%" } ?: "—")
+            })).put("owners", JSONObject(layout.owners)).put("key", category.label.lowercase()).put("label", category.label)
+                .put("count", tabs.counts.getValue(category)).put("ids", JSONArray(layout.ids))
         })
         return JSONObject().put("version", 1).put("appVersion", context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.1.0").put("time", now).put("device", android.os.Build.MODEL)
             .put("networkPolicy", if (settings.wifiOnly) "Wi-Fi only" else "Phone network policy applies")

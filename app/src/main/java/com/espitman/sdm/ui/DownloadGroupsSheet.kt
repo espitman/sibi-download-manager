@@ -132,3 +132,23 @@ internal fun DownloadGroupsSheet(records: List<Download>, selected: Set<String>,
         }
     }
 }
+
+@Composable
+internal fun GroupBanner(header: GroupHeader, collapsed: Boolean, toggle: () -> Unit, manage: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(bottom = if (collapsed) 0.dp else 9.dp)
+        .background(SdmSurface, RoundedCornerShape(15.dp)).border(1.dp, SdmLine, RoundedCornerShape(15.dp)),
+        verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).clickable(onClick = toggle).padding(vertical = 14.dp, horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(SdmIcons.Chevron, if (collapsed) "Expand" else "Collapse",
+                Modifier.size(16.dp).rotate(if (collapsed) 0f else 90f), tint = SdmGoldHigh)
+            Column(Modifier.weight(1f)) {
+                Text(header.name, fontSize = 14.sp, color = SdmText, fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(header.summary, fontSize = 11.sp, color = SdmMuted, modifier = Modifier.padding(top = 3.dp))
+            }
+            Text(header.progress?.let { "$it%" } ?: "—", color = SdmGoldHigh, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        }
+        Icon(SdmIcons.More, "Manage group", Modifier.size(42.dp).clickable(onClick = manage).padding(11.dp), tint = SdmText)
+    }
+}

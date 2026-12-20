@@ -449,6 +449,7 @@ internal fun InteractiveDownloadsScreen(
     var groupDialog by remember { mutableStateOf<String?>(null) }
     val groupStore = com.espitman.sdm.data.DownloadGroups.get(context)
     val groups by groupStore.groups.collectAsState()
+    var collapsedGroups by remember(uiState.category, uiState.query) { mutableStateOf(emptySet<String>()) }
     groupDialog?.let { id ->
         DownloadGroupsSheet(records, if (id.isEmpty()) selectedIds else emptySet(), id.ifEmpty { null },
             { groupDialog = null; selectedIds = emptySet() }, onToast,
@@ -709,13 +710,24 @@ internal fun InteractiveDownloadsScreen(
             }
             val visibleDownloads = filterDownloadCards(downloads, uiState.category, uiState.query)
             val previewRanks = reorderPreviewIds.withIndex().associate { it.value to it.index }
-            val renderedDownloads = if (reorderPreviewIds.isEmpty()) visibleDownloads else
+            val layout = groupLayout(visibleDownloads.map { it.id }, if (reorderMode) emptyList() else groups, records)
+            val cardsById = visibleDownloads.associateBy { it.id }
+            val renderedDownloads = if (reorderPreviewIds.isEmpty()) layout.ids.filter {
+                it in layout.headers || layout.owners[it] !in collapsedGroups
+            }.mapNotNull(cardsById::get) else
                 visibleDownloads.filter { draggingQueuedId == null || it.id !in draggedGroupIds || it.id == draggingQueuedId }
                     .sortedBy { previewRanks[it.id] ?: Int.MAX_VALUE }
             if (renderedDownloads.isEmpty()) {
                 item { EmptyDownloads(uiState.category) }
             } else {
                 items(renderedDownloads, key = { it.id }) { item ->
+                    layout.headers[item.id]?.let { header ->
+                        val collapsed = header.id in collapsedGroups
+                        GroupBanner(header, collapsed, {
+                            collapsedGroups = if (collapsed) collapsedGroups - header.id else collapsedGroups + header.id
+                        }, { groupDialog = header.id })
+                    }
+                    if (layout.owners[item.id] in collapsedGroups) return@items
                     val canReorder = canReorderDownloadCard(item, uiState.category, uiState.query,
                         false, reorderMode)
                     val insertionGold = SdmGold
