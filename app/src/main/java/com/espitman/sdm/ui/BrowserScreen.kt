@@ -526,9 +526,7 @@ internal fun BrowserScreen(
             }
         }
 
-        Box(Modifier.weight(1f).fillMaxWidth().then(
-            if (landing) Modifier else Modifier.navigationBarsPadding().padding(bottom = BottomNavigationHeight)
-        )) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             if (currentUrl == null || !sessionReady) {
                 BrowserHome(tabs.active.isPrivate, history, bookmarks, transfers,
                     open = { navigate(it, true) }, edit = { libraryOpen = true },
@@ -730,7 +728,8 @@ internal fun BrowserScreen(
                     onSelect = ::selectAddressSuggestion,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(start = 10.dp, end = 10.dp, top = 4.dp)
+                        .navigationBarsPadding()
+                        .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = BottomNavigationHeight)
                         .zIndex(2f),
                 )
             }

@@ -395,7 +395,8 @@ private fun HeaderAction(icon: ImageVector, description: String, onClick: () -> 
     }
 }
 
-internal val BottomNavigationHeight = 108.dp
+private val BottomNavigationGap = 12.dp
+internal val BottomNavigationHeight = 98.dp + BottomNavigationGap
 
 @Composable
 internal fun BottomNavigation(selected: Destination, onSelect: (Destination) -> Unit, modifier: Modifier = Modifier) {
@@ -403,7 +404,8 @@ internal fun BottomNavigation(selected: Destination, onSelect: (Destination) -> 
     val background = SdmSurface
     val edge = sdmColor(0x35D4AF37, 0x304B4431)
     val bottomInset = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
-    Box(modifier.fillMaxWidth().height(BottomNavigationHeight + bottomInset)) {
+    Box(modifier.fillMaxWidth().height(BottomNavigationHeight + bottomInset)
+        .padding(start = 8.dp, end = 8.dp, bottom = bottomInset + BottomNavigationGap)) {
         Canvas(Modifier.fillMaxSize()) {
             val top = 26.dp.toPx()
             val corner = 27.dp.toPx()
@@ -411,7 +413,8 @@ internal fun BottomNavigation(selected: Destination, onSelect: (Destination) -> 
             val halfNotch = 68.dp.toPx()
             val depth = 34.dp.toPx()
             val path = Path().apply {
-                moveTo(0f, size.height)
+                val lowerCorner = 16.dp.toPx()
+                moveTo(0f, size.height - lowerCorner)
                 lineTo(0f, top + corner)
                 quadraticTo(0f, top, corner, top)
                 lineTo(center - halfNotch, top)
@@ -419,14 +422,17 @@ internal fun BottomNavigation(selected: Destination, onSelect: (Destination) -> 
                 cubicTo(center + 40.dp.toPx(), top + depth, center + 46.dp.toPx(), top, center + halfNotch, top)
                 lineTo(size.width - corner, top)
                 quadraticTo(size.width, top, size.width, top + corner)
-                lineTo(size.width, size.height)
+                lineTo(size.width, size.height - lowerCorner)
+                quadraticTo(size.width, size.height, size.width - lowerCorner, size.height)
+                lineTo(lowerCorner, size.height)
+                quadraticTo(0f, size.height, 0f, size.height - lowerCorner)
                 close()
             }
             drawPath(path, background)
             drawPath(path, edge, style = Stroke(width = 1.dp.toPx()))
         }
         Row(
-            Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(bottom = bottomInset).height(68.dp).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().align(Alignment.BottomCenter).height(64.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Destination.entries.forEach { item ->
@@ -465,11 +471,11 @@ internal fun BottomNavigation(selected: Destination, onSelect: (Destination) -> 
             }
         }
         Column(
-            Modifier.align(Alignment.TopCenter).offset(y = 10.dp).width(84.dp)
+            Modifier.align(Alignment.TopCenter).offset(y = 5.dp).width(84.dp)
                 .clickable(interactionSource = addPress, indication = null) { onSelect(Destination.Add) },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.size(64.dp).background(SdmBackground, CircleShape).padding(4.dp).clip(CircleShape).background(SdmGold)
+            Box(Modifier.size(60.dp).padding(4.dp).clip(CircleShape).background(SdmGold)
                 .drawWithContent {
                     val t = wave.value
                     if (t > 0f && t < 2f) {
