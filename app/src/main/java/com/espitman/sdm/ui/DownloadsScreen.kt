@@ -1680,6 +1680,8 @@ private fun DownloadDetailsScreen(
     }
     val httpConnections by com.espitman.sdm.download.HttpConnectionTelemetry.active.collectAsState()
     val activeHttpConnections = httpConnections[download.id] ?: 0
+    val copySamples by com.espitman.sdm.storage.CopyProgress.measurements.collectAsState()
+    val copyStats = copyProgress[download.id]?.let { copyDetails(copySamples[download.id], it) }
     val telemetry = remember(download, nowEpochMillis, activeHttpConnections) {
         mapDownloadDetailsTelemetry(download, speedTracker.observe(download, nowEpochMillis), activeHttpConnections)
     }
@@ -1781,7 +1783,9 @@ private fun DownloadDetailsScreen(
                         }
                     }
                 }
-                item { MetricsGrid(telemetry.metrics, if (download.isTorrent) (nativeTorrentTelemetry[download.id]?.peers ?: 0).toString() to "Peers" else null) }
+                item { MetricsGrid(copyStats?.let { telemetry.metrics.copy(
+                    speedValue = it.speed, speedUnit = it.unit, remaining = it.remaining
+                ) } ?: telemetry.metrics, if (download.isTorrent) (nativeTorrentTelemetry[download.id]?.peers ?: 0).toString() to "Peers" else null) }
                 item { SpeedChart(telemetry) }
                 item { DetailsActions(if(retryAt != null) TransferCardAction.Pause else detailsPrimaryAction(download.state), priorityActive, onPause = onPause, onCancel = { cancelOpen = true }, onPriority = onPriority, onCopy = { clipboard.setText(AnnotatedString(hero.sourceUrl)); onToast("Source URL copied") }) }
                 if (!download.isTorrent) item { TechnicalInfo(telemetry.technical) }

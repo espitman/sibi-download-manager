@@ -126,6 +126,16 @@ internal fun detailsResumeSupportLabel(download: Download): String {
     }
 }
 
+internal data class CopyDetails(val speed: String, val unit: String, val remaining: String)
+
+internal fun copyDetails(sample: com.espitman.sdm.storage.CopySample?, percent: Int,
+    now: Long = System.nanoTime() / 1_000_000): CopyDetails {
+    if (sample == null || percent >= 100 || sample.rate <= 0 || now - sample.at > 3000)
+        return CopyDetails("—", "Copy speed", "—")
+    return CopyDetails(splitSpeedValue(sample.rate), splitSpeedUnit(sample.rate),
+        formatDetailsRemaining(sample.written, sample.total, sample.rate))
+}
+
 internal fun splitSpeedValue(bytesPerSecond: Long): String {
     return decimalSpeedDisplay(bytesPerSecond).value
 }

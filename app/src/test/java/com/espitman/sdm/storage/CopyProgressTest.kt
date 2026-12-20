@@ -22,6 +22,21 @@ class CopyProgressTest {
         assertNull(CopyProgress.percentages.value["usb"])
     }
 
+    @Test fun measuredSpeedExcludesResumedPrefixAndExpiresWhenStalled() {
+        var time = 0L
+        val meter = CopyMeter { time }
+        meter.begin(1000)
+        time = 200
+        assertNull(meter.sample(1100, 5000))
+        time = 1000
+        val sample = meter.sample(2000, 5000)!!
+        assertEquals(1000L, sample.rate)
+        assertEquals("00:03", com.espitman.sdm.ui.copyDetails(sample,40,time).remaining)
+        assertEquals("—", com.espitman.sdm.ui.copyDetails(sample,40,5000).speed)
+        assertEquals("—", com.espitman.sdm.ui.copyDetails(null,0,time).remaining)
+        assertEquals("—", com.espitman.sdm.ui.copyDetails(sample,100,time).remaining)
+    }
+
     @Test fun failedCopyDoesNotClearAnotherDownload() {
         CopyProgress.track("other") { report ->
             report(47)

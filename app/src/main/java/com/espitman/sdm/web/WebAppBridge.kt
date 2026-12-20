@@ -594,12 +594,17 @@ class WebAppBridge(context: Context) {
             val uploaded = torrent?.uploaded ?: savedTorrent?.uploaded ?: 0L
             val rate = torrent?.downloadRate?.toLong() ?: rates[download.id] ?: 0L
             val view = downloadPresentation(download, now, rate, retry, copying[download.id], torrent?.seeding == true)
+            val copyStats = copying[download.id]?.let {
+                com.espitman.sdm.ui.copyDetails(com.espitman.sdm.storage.CopyProgress.measurements.value[download.id], it)
+            }
             cards += view.card
             JSONObject().put("id", download.id).put("name", download.fileName).put("state", download.state.name)
                 .put("readyToStart", view.card.readyToStart)
                 .put("command", view.command ?: JSONObject.NULL).put("commandLabel", view.label)
                 .put("canRefresh", view.canRefresh).put("movable", view.movable).put("canCancel", view.movable)
-                .put("status", view.status).put("eta", view.eta).put("scheduleSummary", scheduleSummary(download.schedule, now))
+                .put("status", view.status).put("eta", copyStats?.remaining ?: view.eta)
+                .put("copySpeed", copyStats?.let { if (it.speed == "—") "—" else "${it.speed} ${it.unit}" } ?: JSONObject.NULL)
+                .put("scheduleSummary", scheduleSummary(download.schedule, now))
                 .put("percent", (view.card.progress * 100).toInt())
                 .put("downloaded", download.downloadedBytes).put("total", download.totalBytes ?: JSONObject.NULL)
                 .put("speed", rate)
