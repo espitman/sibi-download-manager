@@ -19,6 +19,12 @@ internal class GroupCommands(private val context: Context) {
                 require(ids.containsAll(selected)) { "Downloads changed. Refresh and retry." }
                 store.assign(body.getString("name"), selected)
             }
+            "action" -> {
+                val group = store.groups.value.single { it.id == id }
+                val action = com.espitman.sdm.ui.GroupAction.valueOf(body.getString("operation"))
+                val report = com.espitman.sdm.ui.performGroupAction(context, action, group.members)
+                return JSONObject().put("message", report.message).put("ids", org.json.JSONArray(report.accepted))
+            }
             "rename" -> store.edit(id) { it.copy(name = body.getString("name")) }
             "remove" -> store.edit(id) { it.copy(members = it.members - member) }
             "delete" -> store.delete(id)

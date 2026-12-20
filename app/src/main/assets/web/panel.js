@@ -837,7 +837,7 @@ function groupInput(value='') {
 function showGroups(id) {
   const groups=state.snapshot?.groups||[], g=groups.find(row=>row.id===id);
   const cmd=(label,action,attrs='')=>`<button data-action="group-command" data-command="${action}" data-group="${escapeText(id||'')}" ${attrs}>${escapeText(label)}</button>`;
-  const content=g?groupInput(g.name)+cmd('Rename','rename')+g.members.map((member,index)=>{
+  const content=g?groupInput(g.name)+cmd('Rename','rename')+g.actions.map(a=>cmd(a.label+' · '+a.count,'action','data-operation="'+escapeText(a.operation)+'"')).join('')+g.members.map((member,index)=>{
     const attrs=`data-member="${escapeText(member)}"`;
     return `<p>${index+1}. ${escapeText(state.snapshot.downloads.find(row=>row.id===member)?.name||'')}</p>${cmd('↑','move',attrs+' data-direction="-1"')}${cmd('↓','move',attrs+' data-direction="1"')}${cmd('Remove','remove',attrs)}`;
   }).join(''):groupInput()+groups.map(row=>`<p><button data-action="groups" data-group="${escapeText(row.id)}">${escapeText(row.name)}</button></p>`).join('');
@@ -851,10 +851,11 @@ async function act(action,control=null) {
   }
   if(action==='groups')return showGroups(control?.dataset.group);
   if(action==='group-command'){
-    const {command,group:id,member,direction}=control.dataset;
-    const result=await api('groups',{command,id,member,direction:Number(direction),name:$('#group-name').value,ids:[...state.selected]});
+    const {command,group:id,member,direction,operation}=control.dataset;
+    const result=await api('groups',{command,id,operation,member,direction:Number(direction),name:$('#group-name').value,ids:[...state.selected]});
     $('#modal').close();await refresh();
-    if(result.message)toast(result.message);
+    if(operation==='REFRESH'&&result.ids.length){state.selected=new Set(result.ids);return showBulkLinkRefresh();}
+    if(result.message)return showModal('Group results','<pre>'+escapeText(result.message)+'</pre>');
     return showGroups(command==='delete'?null:id);
   }
   if(action==='queue-storage'){

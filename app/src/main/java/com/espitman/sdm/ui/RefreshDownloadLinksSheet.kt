@@ -132,7 +132,8 @@ internal fun RefreshDownloadLinksSheet(downloads: List<Download>, onDismiss: () 
                         }
                         checkedDownloads = downloads.map { repository.get(it.id) ?: error("Download no longer exists") }
                         val checked = mutableListOf<RefreshCandidate>()
-                        for (url in parsed.urls) {
+                        val checkErrors = mutableListOf<String>()
+                        for ((index, url) in parsed.urls.withIndex()) {
                             when (val result = AppRepositories.metadataRetriever().retrieve(url, if (browserContext != null) selectedContext else if (single) com.espitman.sdm.network.BrowserRequestContextRegistry.get(downloads.first().id) else null)) {
                                 is DownloadMetadataResult.Success -> {
                                     val target = if (single) checkedDownloads.first() else checkedDownloads.singleOrNull {
@@ -140,9 +141,10 @@ internal fun RefreshDownloadLinksSheet(downloads: List<Download>, onDismiss: () 
                                     }
                                     checked += RefreshCandidate(result.metadata, target?.id)
                                 }
-                                is DownloadMetadataResult.Failure -> error(ErrorReportSanitizer.sanitize(result.message))
+                                is DownloadMetadataResult.Failure -> checkErrors += "Link ${index + 1} · ${ErrorReportSanitizer.sanitize(result.message)}"
                             }
                         }
+                        error = checkErrors.takeIf { it.isNotEmpty() }?.joinToString("\n")
                         candidates = checked; restartConfirmed = emptySet()
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (failure: Exception) { error = failure.message ?: "Unable to check links" }
@@ -156,6 +158,7 @@ internal fun RefreshDownloadLinksSheet(downloads: List<Download>, onDismiss: () 
                 busy = true; error = null
                 scope.launch {
                     var replaced = 0
+                    val failures = mutableListOf<String>()
                     try {
                         for (row in applicable) {
                             val target = checkedDownloads.first { it.id == row.targetId }
@@ -165,7 +168,9 @@ internal fun RefreshDownloadLinksSheet(downloads: List<Download>, onDismiss: () 
                                 repository.refreshLink(target.id, target, row.metadata, target.id in restartConfirmed, System.currentTimeMillis())
                             } catch (failure: Exception) {
                                 if (browserContext != null) com.espitman.sdm.network.BrowserRequestContextRegistry.put(target.id, previousContext)
-                                throw failure
+                                if (failure is CancellationException) throw failure
+                                failures += "${target.fileName} · ${ErrorReportSanitizer.sanitize(failure.message ?: "Unable to update")}"
+                                continue
                             }
                             replaced++
                             candidates = candidates.filter { it != row }
@@ -173,7 +178,7 @@ internal fun RefreshDownloadLinksSheet(downloads: List<Download>, onDismiss: () 
                         }
                         onToast("$replaced download links replaced")
                         if (candidates.isEmpty()) onDismiss()
-                        else { candidates = candidates.filter { it !in applicable }; error = "Remaining links need review." }
+                        else error = failures.joinToString("\n").ifBlank { "Remaining links need review." }
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (failure: Exception) { error = "$replaced replaced. ${failure.message ?: "Unable to replace link"}" }
                     finally { busy = false }

@@ -18,6 +18,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.espitman.sdm.data.*
+import com.espitman.sdm.data.settings.SettingsRepository
+import com.espitman.sdm.data.settings.automaticRetry
+import kotlinx.coroutines.launch
 import com.espitman.sdm.domain.*
 import com.espitman.sdm.ui.theme.*
 
@@ -65,6 +68,10 @@ internal fun DownloadGroupsSheet(records: List<Download>, selected: Set<String>,
     val members = group?.members.orEmpty().mapNotNull(byId::get)
     var page by remember(current) { mutableStateOf("Overview") }
     var name by remember(current) { mutableStateOf(group?.name.orEmpty()) }
+    val scope = rememberCoroutineScope()
+    val settings by SettingsRepository.get(context).settings.collectAsState()
+    var report by remember(current) { mutableStateOf<GroupReport?>(null) }
+    var busy by remember { mutableStateOf(false) }
     var error by remember(current) { mutableStateOf("") }
     fun attempt(block: () -> Unit) {
         error = ""
@@ -93,7 +100,28 @@ internal fun DownloadGroupsSheet(records: List<Download>, selected: Set<String>,
                 when (page) {
                     "Overview" -> {
                         GroupLine("Files & order", members.size.toString()) { page = "Manual order" }
+                        GroupLine("Group actions") { page = "Group actions" }
                         GroupLine("Rename or delete") { page = "Edit group" }
+                    }
+                    "Group actions" -> {
+                        GroupAction.entries.forEach { action ->
+                            val count = members.count { action.eligible(it, settings.automaticRetry()) }
+                            GroupLine(action.label, "$count eligible") {
+                                if (!busy && count > 0) scope.launch {
+                                    busy = true
+                                    try {
+                                        val result = performGroupAction(context, action, group.members)
+                                        if (action == GroupAction.REFRESH && result.accepted.isNotEmpty())
+                                            refresh(result.accepted.toSet())
+                                        else report = result
+                                    } finally { busy = false }
+                                }
+                            }
+                        }
+                        if (busy) Text("Working…", color = SdmMuted)
+                        report?.let { result ->
+                            Text(result.message, fontSize = 12.sp, color = if (result.errors.isEmpty()) SdmGoldHigh else SdmDanger)
+                        }
                     }
                     "Manual order" -> members.forEachIndexed { index, file ->
                         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {

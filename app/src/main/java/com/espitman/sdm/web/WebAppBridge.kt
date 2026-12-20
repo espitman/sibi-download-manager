@@ -659,7 +659,12 @@ class WebAppBridge(context: Context) {
                 .put("connections", stats.connections))
             .put("saveLocation", AppRepositories.saveLocation(context).current().displayLabel)
             .put("groups", JSONArray(com.espitman.sdm.data.DownloadGroups.get(context).groups.value.map { group ->
-                group.copy(members = group.members.filter { member -> records.any { it.id == member } }).json()
+                val members = group.members.mapNotNull(records.associateBy { it.id }::get)
+                group.copy(members = members.map { it.id }).json()
+                    .put("actions", JSONArray(GroupAction.entries.map { action ->
+                        JSONObject().put("operation", action.name).put("label", action.label)
+                            .put("count", members.count { action.eligible(it, retry) })
+                    }))
             }))
             .put("zone", java.time.ZoneId.systemDefault().id).put("downloads", downloads).put("settings", JSONObject()
                 .put("connections", settings.connections).put("simultaneous", settings.simultaneous)
