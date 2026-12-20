@@ -650,7 +650,7 @@ class WebAppBridge(context: Context) {
             .put("zone", java.time.ZoneId.systemDefault().id).put("downloads", downloads).put("settings", JSONObject()
                 .put("connections", settings.connections).put("simultaneous", settings.simultaneous)
                 .put("wifiOnly", settings.wifiOnly).put("retryCount", settings.retryCount).put("retryDelaySeconds", settings.retryDelaySeconds)
-                .put("autoResume", settings.autoResume).put("downloadComplete", settings.downloadComplete).put("speedAlerts", settings.speedAlerts)
+                .put("autoResume", settings.autoResume).put("verifyCopies", settings.verifyCopies).put("downloadComplete", settings.downloadComplete).put("speedAlerts", settings.speedAlerts)
                 .put("dailyBulkScheduleEnabled", settings.dailyBulkScheduleEnabled).put("dailyResumeMinute", settings.dailyResumeMinute).put("dailyPauseMinute", settings.dailyPauseMinute)
                 .put("unlimitedSpeed", settings.unlimitedSpeed).put("speedLimitMbps", settings.speedLimitMbps).put("speedLimitWifiOnly", settings.speedLimitWifiOnly).put("theme", settings.theme))
     }

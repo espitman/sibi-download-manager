@@ -6,6 +6,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WebSettingsPatchTest {
+    @Test fun copyVerificationUsesSameOptInSetting() {
+        val settings = SdmSettings()
+        assertFalse(settings.verifyCopies)
+        assertEquals(settings.copy(verifyCopies = true), WebSettingsPatch.apply(settings, JSONObject().put("verifyCopies", true)))
+    }
+
     @Test fun partialPatchPreservesUnrelatedPhonePreferences() {
         val current = SdmSettings(dailyBulkScheduleEnabled = true, dailyResumeMinute = 200, autoResume = false)
         val result = WebSettingsPatch.apply(current, JSONObject().put("connections", 32).put("retryDelaySeconds", 180))

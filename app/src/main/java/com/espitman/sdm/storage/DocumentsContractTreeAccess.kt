@@ -9,6 +9,7 @@ import java.security.SecureRandom
 
 class DocumentsContractTreeAccess(
     private val contentResolver: ContentResolver,
+    private val verifyCopies: () -> Boolean = { false },
 ) : UserTreeAccess {
     override fun inspect(treeUri: String): UserTreeInspection = inspectDirectory(treeUri, null)
 
@@ -104,14 +105,17 @@ class DocumentsContractTreeAccess(
 
     override fun verifyDocument(documentUri: String, source: File, interrupted: Boolean): Boolean {
         val uri = android.net.Uri.parse(documentUri)
+        val compareHash = verifyCopies()
         val length = contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
         if (length != null && length >= 0) {
             if (source.length() != length) return false
-            if (!interrupted) return true
+            if (!interrupted && !compareHash) return true
         }
         // A crash before close may leave a preallocated file of the right size.
         return contentResolver.openInputStream(uri)?.use { remote ->
-            source.inputStream().use { local -> identicalStreams(local, remote) }
+            source.inputStream().use { local ->
+                if (compareHash) matchingSha256(local, remote) else identicalStreams(local, remote)
+            }
         } ?: false
     }
 
@@ -211,4 +215,21 @@ internal fun identicalStreams(source: java.io.InputStream, destination: java.io.
         }
         for (i in 0 until n) if (left[i] != right[i]) return false
     }
+}
+
+internal fun matchingSha256(local: java.io.InputStream, remote: java.io.InputStream): Boolean {
+    val buffer = ByteArray(256 * 1024)
+    fun fingerprint(input: java.io.InputStream): Pair<Long, ByteArray> {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var count = 0L
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) return count to digest.digest()
+            digest.update(buffer, 0, n)
+            count += n
+        }
+    }
+    val expected = fingerprint(local)
+    val actual = fingerprint(remote)
+    return expected.first == actual.first && expected.second.contentEquals(actual.second)
 }

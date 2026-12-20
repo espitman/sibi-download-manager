@@ -8,7 +8,7 @@ import org.json.JSONObject
 internal object WebSettingsPatch {
     fun apply(current: SdmSettings, body: JSONObject): SdmSettings {
         val allowed = setOf("connections", "simultaneous", "retryCount", "retryDelaySeconds", "wifiOnly",
-            "autoResume", "downloadComplete", "speedAlerts", "unlimitedSpeed", "speedLimitMbps", "speedLimitWifiOnly", "theme",
+            "autoResume", "verifyCopies", "downloadComplete", "speedAlerts", "unlimitedSpeed", "speedLimitMbps", "speedLimitWifiOnly", "theme",
             "dailyBulkScheduleEnabled", "dailyResumeMinute", "dailyPauseMinute")
         require(body.keys().asSequence().all { it in allowed }) { "Unknown setting" }
         fun integer(key: String, fallback: Int): Int {
@@ -38,6 +38,7 @@ internal object WebSettingsPatch {
             simultaneous = integer("simultaneous", current.simultaneous),
             retryCount = integer("retryCount", current.retryCount),
             retryDelaySeconds = integer("retryDelaySeconds", current.retryDelaySeconds),
+            verifyCopies = bool("verifyCopies", current.verifyCopies),
             wifiOnly = bool("wifiOnly", current.wifiOnly), autoResume = bool("autoResume", current.autoResume),
             downloadComplete = bool("downloadComplete", current.downloadComplete), speedAlerts = bool("speedAlerts", current.speedAlerts),
             unlimitedSpeed = bool("unlimitedSpeed", current.unlimitedSpeed), speedLimitMbps = limit,

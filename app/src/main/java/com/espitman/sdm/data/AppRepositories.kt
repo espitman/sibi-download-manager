@@ -119,7 +119,9 @@ object AppRepositories {
             val individual = com.espitman.sdm.download.IndividualSpeedLimiters(downloads(appContext).downloads, restrictionScope)
             return DownloadTransferEngine(
                 destinationPublisher = SafDownloadDestinationPublisher(
-                    trees = DocumentsContractTreeAccess(appContext.contentResolver),
+                    trees = DocumentsContractTreeAccess(appContext.contentResolver) {
+                        SettingsRepository.get(appContext).settings.value.verifyCopies
+                    },
                     coordinator = saveLocation(appContext),
                     appSpecificDirectory = { AppSpecificDownloadsDirectory.from(appContext) },
                 ),

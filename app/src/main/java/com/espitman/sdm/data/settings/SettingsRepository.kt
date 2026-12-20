@@ -25,6 +25,7 @@ data class SdmSettings(
     val dailyBulkScheduleEnabled: Boolean = false,
     val dailyResumeMinute: Int = 60,
     val dailyPauseMinute: Int = 420,
+    val verifyCopies: Boolean = false,
 )
 
 internal fun SdmSettings.validate() {
@@ -60,6 +61,7 @@ class SettingsRepository internal constructor(private val preferences: SharedPre
             .putInt("retry_delay_seconds", value.retryDelaySeconds)
             .putInt("connections", value.connections)
             .putInt("simultaneous", value.simultaneous)
+            .putBoolean("verify_copies", value.verifyCopies)
             .putBoolean("auto_resume", value.autoResume)
             .putBoolean("wifi_only", value.wifiOnly)
             .putBoolean("download_complete", value.downloadComplete)
@@ -86,6 +88,7 @@ class SettingsRepository internal constructor(private val preferences: SharedPre
         retryDelaySeconds = com.espitman.sdm.domain.AutomaticRetrySettings.normalizeDelay(preferences.getInt("retry_delay_seconds", 2)),
         connections = preferences.getInt("connections", 16),
         simultaneous = preferences.getInt("simultaneous", 3),
+        verifyCopies = preferences.getBoolean("verify_copies", false),
         autoResume = preferences.getBoolean("auto_resume", true),
         wifiOnly = preferences.getBoolean("wifi_only", true),
         downloadComplete = preferences.getBoolean("download_complete", true),

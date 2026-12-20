@@ -31,7 +31,7 @@ object DownloadBackupCodec {
         }) }
         settings?.let { s -> root.put("settings", JSONObject()
             .put("retryCount",s.retryCount).put("retryDelaySeconds",s.retryDelaySeconds)
-            .put("connections",s.connections).put("simultaneous",s.simultaneous).put("autoResume",s.autoResume)
+            .put("connections",s.connections).put("simultaneous",s.simultaneous).put("autoResume",s.autoResume).put("verifyCopies",s.verifyCopies)
             .put("wifiOnly",s.wifiOnly).put("downloadComplete",s.downloadComplete).put("speedAlerts",s.speedAlerts)
             .put("theme",s.theme).put("unlimitedSpeed",s.unlimitedSpeed).put("speedLimitMbps",s.speedLimitMbps)
             .put("speedLimitWifiOnly",s.speedLimitWifiOnly).put("dailyBulkScheduleEnabled",s.dailyBulkScheduleEnabled)
@@ -83,7 +83,7 @@ object DownloadBackupCodec {
             SdmSettings(retryCount=if(s.has("retryCount")) s.strictInt("retryCount") else 2,
                 retryDelaySeconds=AutomaticRetrySettings.normalizeDelay(if(s.has("retryDelaySeconds")) s.strictInt("retryDelaySeconds").also { require(it in 1..300) } else 2),
                 connections=s.strictInt("connections"), simultaneous=s.strictInt("simultaneous"),
-                autoResume=s.getBoolean("autoResume"),wifiOnly=s.getBoolean("wifiOnly"),downloadComplete=s.getBoolean("downloadComplete"),
+                verifyCopies=s.optBoolean("verifyCopies",false),autoResume=s.getBoolean("autoResume"),wifiOnly=s.getBoolean("wifiOnly"),downloadComplete=s.getBoolean("downloadComplete"),
                 speedAlerts=s.getBoolean("speedAlerts"),theme=s.getString("theme"),unlimitedSpeed=s.getBoolean("unlimitedSpeed"),
                 speedLimitMbps=s.getDouble("speedLimitMbps").toFloat(),speedLimitWifiOnly=s.getBoolean("speedLimitWifiOnly"),
                 dailyBulkScheduleEnabled=s.getBoolean("dailyBulkScheduleEnabled"),dailyResumeMinute=s.strictInt("dailyResumeMinute"),dailyPauseMinute=s.strictInt("dailyPauseMinute")).also {

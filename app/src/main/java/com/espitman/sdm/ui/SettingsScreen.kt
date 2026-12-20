@@ -152,6 +152,11 @@ internal fun SettingsScreen(
                             ValueRow(SdmIcons.Folder, "Save location", saveLocation.label, chevron = true) { saveLocation.openPicker() }
                         }
 
+                        add(SettingsSearchRow.VerifyCopies) {
+                            ToggleRow(SdmIcons.Check, "Verify copies", "Compare SHA-256 after copying", settings.verifyCopies) {
+                                enabled -> repository.update { it.copy(verifyCopies = enabled) }
+                            }
+                        }
                         add(SettingsSearchRow.RenameFolder) {
                             ValueRow(SdmIcons.Folder, "Rename save folder", "Keep files, queue and download progress", chevron = true) { renameFolderOpen = true }
                         }

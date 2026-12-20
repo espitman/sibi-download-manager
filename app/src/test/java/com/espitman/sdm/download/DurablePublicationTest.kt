@@ -25,6 +25,7 @@ class DurablePublicationTest {
     private val fake = FakeUserTreeAccess().apply { inspections[tree] = UserTreeInspection(UserTreeState.Writable, "USB") }
     private var bytes = byteArrayOf()
     private var staging = false
+    private var corruptWrite = false
     private var closeFailure = false
     private var seekable = false
     private val trees = object : UserTreeAccess by fake {
@@ -43,7 +44,7 @@ class DurablePublicationTest {
                 fake.inspections[tree] = UserTreeInspection(UserTreeState.ProviderUnavailable)
                 throw it
             }
-            bytes = source.readBytes()
+            bytes = if (corruptWrite) "oops".toByteArray() else source.readBytes()
             report(100)
             if (closeFailure) throw IOException("Close failed")
         }
@@ -227,6 +228,24 @@ class DurablePublicationTest {
             assertEquals(DownloadState.COMPLETED, store.get("save")!!.state)
             assertArrayEquals("data".toByteArray(), bytes)
         }
+    }
+
+    @Test fun equalSizeMismatchKeepsGoodSourceForNetworkFreeRetry() = runBlocking {
+        part.writeText("data")
+        corruptWrite = true
+        val failed = resume(record.copy(publication = Publication(PublicationPhase.RECEIVED,4,false,null)))
+        assertEquals(DownloadState.FAILED, failed.state)
+        assertEquals("data", part.readText())
+        corruptWrite = false
+        assertEquals(DownloadState.COMPLETED, resume(failed).state)
+        assertArrayEquals("data".toByteArray(), bytes)
+    }
+
+    @Test fun digestRejectsEqualLengthCorruptionAndTruncation() {
+        fun compare(remote: String) = matchingSha256("good".byteInputStream(), remote.byteInputStream())
+        assertTrue(compare("good"))
+        assertFalse(compare("goof"))
+        assertFalse(compare("goo"))
     }
 
     @Test fun streamVerificationRejectsTruncationOrExtraBytes() {
