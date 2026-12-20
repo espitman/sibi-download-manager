@@ -144,6 +144,12 @@ class SafDownloadDestinationPublisher(
     internal fun copyDocument(id: String, uri: String, local: File) =
         CopyProgress.track(id) { report -> trees.writeWithProgress(uri, local, report) }
 
+    internal fun resumeCopy(id: String, uri: String, local: File): Boolean {
+        var resumed = false
+        CopyProgress.track(id) { report -> resumed = trees.resumeCopy(uri, local, report) }
+        return resumed
+    }
+
     internal fun verifyDocument(uri: String, local: File, interrupted: Boolean) =
         trees.verifyDocument(uri, local, interrupted)
 

@@ -90,6 +90,9 @@ class DocumentsContractTreeAccess(
         }
     }
 
+    override fun resumeCopy(uri: String, source: File, report: (Int) -> Unit) =
+        resumeDocument(contentResolver, uri, source, report)
+
     override fun verifyDocument(documentUri: String, source: File, interrupted: Boolean): Boolean {
         val uri = android.net.Uri.parse(documentUri)
         val length = contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }

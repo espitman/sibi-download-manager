@@ -20,9 +20,12 @@ internal object CopyProgress {
     }
 }
 
-internal fun copyReportingProgress(input: InputStream, output: OutputStream, size: Long, report: (Int) -> Unit) {
+internal fun copyReportingProgress(input: InputStream, output: OutputStream, size: Long, report: (Int) -> Unit) =
+    copyReportingProgress(input, output, size, report, 0L)
+
+internal fun copyReportingProgress(input: InputStream, output: OutputStream, size: Long, report: (Int) -> Unit, offset: Long) {
     val buffer = ByteArray(256 * 1024)
-    var written = 0L
+    var written = offset
     var last = 0
     while (true) {
         val count = input.read(buffer)

@@ -24,7 +24,16 @@ class DurablePublicationTest {
         createdAtEpochMillis = 1, totalBytes = 4, downloadedBytes = 4, state = DownloadState.DOWNLOADING)
     private val fake = FakeUserTreeAccess().apply { inspections[tree] = UserTreeInspection(UserTreeState.Writable, "USB") }
     private var bytes = byteArrayOf()
+    private var seekable = false
     private val trees = object : UserTreeAccess by fake {
+        override fun resumeCopy(uri: String, source: File, report: (Int) -> Unit): Boolean {
+            if (!seekable) return false
+            source.inputStream().use {
+                if (!prefixMatches(it, bytes.inputStream(), bytes.size.toLong())) return false
+                bytes += it.readBytes()
+            }
+            return true
+        }
         override fun writeWithProgress(documentUri: String, source: File, report: (Int) -> Unit) {
             fake.writeError?.let {
                 fake.inspections[tree] = UserTreeInspection(UserTreeState.ProviderUnavailable)
@@ -118,19 +127,29 @@ class DurablePublicationTest {
         assertEquals(3, fake.created.size)
     }
 
-    @Test fun interruptedCopyNeverAcceptsBadDataAndDoesNotDeleteLocalFile() = runBlocking {
+    @Test fun interruptedCopyRestartsLocallyWithoutChangingOldDocument() = runBlocking {
         part.writeText("data")
         val pending = record.copy(publication = Publication(PublicationPhase.COPYING, 4, false, null,
-            "content://created/test.bin", "test.bin"))
+            "content://old/test.bin", "test.bin"))
         bytes = "junk".toByteArray()
-        val failure = resume(pending)
-        assertEquals(DownloadState.FAILED, failure.state)
-        assertEquals("data", part.readText())
-        assertNotNull(failure.publication)
-        bytes = "data".toByteArray()
-        assertEquals(DownloadState.COMPLETED, resume(failure).state)
-        assertTrue(fake.created.isEmpty())
+        val completed = resume(pending)
+        assertEquals(DownloadState.COMPLETED, completed.state)
+        assertNotEquals(pending.publication!!.document, completed.destinationPath)
+        assertArrayEquals("data".toByteArray(), bytes)
         assertTrue(fake.deleted.isEmpty())
+    }
+
+    @Test fun matchingPartialDocumentAppendsOnlyMissingBytes() = runBlocking {
+        part.writeText("data")
+        bytes = "da".toByteArray()
+        seekable = true
+        val pending = record.copy(publication = Publication(PublicationPhase.COPYING, 4, false, null,
+            "content://old/test.bin", "test.bin"))
+        assertEquals(DownloadState.COMPLETED, resume(pending).state)
+        assertArrayEquals("data".toByteArray(), bytes)
+        assertTrue(fake.created.isEmpty())
+        assertFalse(prefixMatches("data".byteInputStream(), "dx".byteInputStream(), 2))
+        assertFalse(prefixMatches("data".byteInputStream(), "d".byteInputStream(), 2))
     }
 
     @Test fun missingSourceNeverFallsThroughToHttp() = runBlocking {

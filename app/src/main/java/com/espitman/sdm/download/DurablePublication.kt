@@ -58,18 +58,24 @@ internal suspend fun publishReceivedFile(
         val saf = publisher as? SafDownloadDestinationPublisher ?: error("No document publisher")
         if (!step.matches(local)) throw IOException("Received file is missing or changed")
         usbIssue(record.copy(publication = step))?.let { throw UsbBlocked(it) }
-        val interrupted = step.document != null && step.phase != PublicationPhase.VERIFYING
-        if (step.document == null) {
-            step = persist(step.copy(phase = PublicationPhase.WAITING))
-            val created = saf.reserveDocument(record)
-            step = persist(step.copy(phase = PublicationPhase.COPYING,
-                document = created.documentUri, displayName = created.displayName))
-            saf.copyDocument(record.id, created.documentUri, local)
+        val previous = step.document
+        val alreadySaved = previous != null && try {
+            saf.verifyDocument(previous, local, true)
+        } catch (_: java.io.FileNotFoundException) { false }
+        if (!alreadySaved) {
+            if (previous != null) step = persist(step.copy(phase = PublicationPhase.COPYING))
+            if (previous == null || !saf.resumeCopy(record.id, previous, local)) {
+                // A non-seekable or mismatching document is never truncated or deleted.
+                step = persist(step.copy(phase = PublicationPhase.WAITING, document = null, displayName = null))
+                val created = saf.reserveDocument(record)
+                step = persist(step.copy(phase = PublicationPhase.COPYING,
+                    document = created.documentUri, displayName = created.displayName))
+                saf.copyDocument(record.id, created.documentUri, local)
+            }
         }
-        val uri = requireNotNull(step.document)
-        if (!interrupted) step = persist(step.copy(phase = PublicationPhase.VERIFYING))
-        if (!saf.verifyDocument(uri, local, interrupted)) throw IOException("Saved file could not be verified")
-        if (interrupted) step = persist(step.copy(phase = PublicationPhase.VERIFYING))
+        step = persist(step.copy(phase = PublicationPhase.VERIFYING))
+        if (!alreadySaved && !saf.verifyDocument(requireNotNull(step.document), local, false))
+            throw IOException("Saved file could not be verified")
     }
     // Destination, state and checkpoint are changed in one database transaction.
     store.completePublication(record.id, step, clock.currentTimeMillis())
