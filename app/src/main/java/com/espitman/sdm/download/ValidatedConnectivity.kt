@@ -10,6 +10,7 @@ enum class ValidatedTransport {
 
 data class ValidatedConnectivity(
     val transport: ValidatedTransport,
+    val roaming: Boolean = false,
 ) {
     val isValidated: Boolean get() = transport != ValidatedTransport.NONE
 
@@ -25,6 +26,7 @@ data class NetworkCapabilityFlags(
     val hasEthernet: Boolean,
     val hasCellular: Boolean,
     val hasOtherTransport: Boolean = false,
+    val roaming: Boolean = false,
 )
 
 object ValidatedConnectivityClassifier {
@@ -37,13 +39,13 @@ object ValidatedConnectivityClassifier {
             flags.hasOtherTransport -> ValidatedTransport.OTHER
             else -> return ValidatedConnectivity.Offline
         }
-        return ValidatedConnectivity(transport)
+        return ValidatedConnectivity(transport, transport == ValidatedTransport.CELLULAR && flags.roaming)
     }
 }
 
 object WifiOnlyPolicy {
-    fun allowsTransfers(wifiOnly: Boolean, connectivity: ValidatedConnectivity): Boolean {
-        if (!connectivity.isValidated) return false
+    fun allowsTransfers(wifiOnly: Boolean, connectivity: ValidatedConnectivity, allowRoaming: Boolean = false): Boolean {
+        if (!connectivity.isValidated || (connectivity.roaming && !allowRoaming)) return false
         if (!wifiOnly) return true
         return connectivity.transport == ValidatedTransport.WIFI ||
             connectivity.transport == ValidatedTransport.ETHERNET

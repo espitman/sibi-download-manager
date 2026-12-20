@@ -250,7 +250,8 @@ object AppRepositories {
                 val monitor = connectivityMonitor!!
                 networkRestriction = NetworkRestrictionCoordinator(
                     repository = downloads(appContext),
-                    wifiOnly = { SettingsRepository.get(appContext).settings.value.wifiOnly },
+                    wifiOnly = { settingsFlow.value.wifiOnly },
+                    allowRoaming = { settingsFlow.value.allowRoaming },
                     connectivity = { monitor.current() },
                     allowance = allowance,
                     scheduler = queueScheduler!!,
@@ -289,7 +290,7 @@ object AppRepositories {
                 restrictionScope.launch {
                     combine(
                         downloads(appContext).downloads.map { rows -> rows.filter { it.state == com.espitman.sdm.domain.DownloadState.FAILED } }.distinctUntilChanged(),
-                        SettingsRepository.get(appContext).settings.map { it.automaticRetry() to it.wifiOnly }.distinctUntilChanged(),
+                        SettingsRepository.get(appContext).settings.map { Triple(it.automaticRetry(), it.wifiOnly, it.allowRoaming) }.distinctUntilChanged(),
                         connectivityMonitor!!.connectivity, SiteProfiles.rows, battery.blocked,
                     ) { _, _, _, _, _ -> Unit }.collectLatest {
                         while (true) {
@@ -308,7 +309,7 @@ object AppRepositories {
                         downloads(appContext).downloads
                             .map { records -> records.map { it.id to it.state } }
                             .distinctUntilChanged(),
-                        settingsFlow.map { Triple(it.wifiOnly, it.autoResume, it.battery) }.distinctUntilChanged(),
+                        settingsFlow.map { Triple(it.wifiOnly to it.allowRoaming, it.autoResume, it.battery) }.distinctUntilChanged(),
                         monitor.connectivity,
                         battery.blocked,
                     ) { _, policy, _, _ -> policy.third }

@@ -157,6 +157,11 @@ internal fun SettingsScreen(
                         add(SettingsSearchRow.WifiOnly) {
                             ToggleRow(SdmIcons.Wifi, "Wi-Fi only", "Pause downloads on mobile data", wifiOnly) { repository.update { current -> current.copy(wifiOnly = it) }; toast(if (it) "Wi-Fi only enabled" else "Mobile data downloads allowed") }
                         }
+                        add(SettingsSearchRow.Roaming) {
+                            ToggleRow(SdmIcons.Language, "Allow roaming", "Download while roaming on mobile data", settings.allowRoaming) { enabled ->
+                                repository.update { it.copy(allowRoaming = enabled) }
+                            }
+                        }
                         add(SettingsSearchRow.WebPanel) {
                             ValueRow(SdmIcons.Wifi, "Web panel", "Control SDM over your local network", chevron = true) { webPanelOpen = true }
                         }

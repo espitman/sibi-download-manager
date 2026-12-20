@@ -34,6 +34,7 @@ object DownloadBackupCodec {
             .put("connections",s.connections).put("simultaneous",s.simultaneous).put("autoResume",s.autoResume).put("verifyCopies",s.verifyCopies)
             .put("chargingOnly",s.battery.chargingOnly).put("pauseLow",s.battery.pauseLow)
             .put("batteryThreshold",s.battery.threshold).put("batteryResume",s.battery.resume)
+            .put("allowRoaming",s.allowRoaming)
             .put("wifiOnly",s.wifiOnly).put("downloadComplete",s.downloadComplete).put("speedAlerts",s.speedAlerts)
             .put("theme",s.theme).put("unlimitedSpeed",s.unlimitedSpeed).put("speedLimitMbps",s.speedLimitMbps)
             .put("speedLimitWifiOnly",s.speedLimitWifiOnly).put("dailyBulkScheduleEnabled",s.dailyBulkScheduleEnabled)
@@ -89,6 +90,7 @@ object DownloadBackupCodec {
                     if (s.has("batteryThreshold")) s.strictInt("batteryThreshold") else 20,
                     s.optBoolean("batteryResume",true)),
                 connections=s.strictInt("connections"), simultaneous=s.strictInt("simultaneous"),
+                allowRoaming=s.optBoolean("allowRoaming", false),
                 verifyCopies=s.optBoolean("verifyCopies",false),autoResume=s.getBoolean("autoResume"),wifiOnly=s.getBoolean("wifiOnly"),downloadComplete=s.getBoolean("downloadComplete"),
                 speedAlerts=s.getBoolean("speedAlerts"),theme=s.getString("theme"),unlimitedSpeed=s.getBoolean("unlimitedSpeed"),
                 speedLimitMbps=s.getDouble("speedLimitMbps").toFloat(),speedLimitWifiOnly=s.getBoolean("speedLimitWifiOnly"),

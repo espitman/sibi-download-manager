@@ -52,7 +52,7 @@ class SettingsSearchTest {
             filterSettingsRows(catalog, "DOWNLOAD BEHAVIOR"),
         )
         assertEquals(
-            listOf(SettingsSearchRow.WifiOnly, SettingsSearchRow.SpeedLimit, SettingsSearchRow.WebPanel),
+            listOf(SettingsSearchRow.WifiOnly, SettingsSearchRow.Roaming, SettingsSearchRow.SpeedLimit, SettingsSearchRow.WebPanel),
             filterSettingsRows(catalog, "network"),
         )
         assertRows("threads", SettingsSearchRow.Connections)

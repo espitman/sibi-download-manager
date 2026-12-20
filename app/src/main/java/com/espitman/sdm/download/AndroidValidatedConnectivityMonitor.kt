@@ -29,6 +29,8 @@ fun networkCapabilityFlagsOf(capabilities: NetworkCapabilities?): NetworkCapabil
         hasWifi = hasWifi,
         hasEthernet = hasEthernet,
         hasCellular = hasCellular,
+        roaming = hasCellular && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING),
         hasOtherTransport = !hasWifi && !hasEthernet && !hasCellular && hasAnyTransport(capabilities),
     )
 }
@@ -75,7 +77,7 @@ class AndroidValidatedConnectivityMonitor(
         }
 
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-            publish(ValidatedConnectivityClassifier.classify(networkCapabilityFlagsOf(networkCapabilities)))
+            publish(classify(network, networkCapabilities))
         }
     }
 
@@ -95,6 +97,15 @@ class AndroidValidatedConnectivityMonitor(
 
     private fun read(network: Network?): ValidatedConnectivity {
         val capabilities = network?.let { connectivityManager.getNetworkCapabilities(it) }
-        return ValidatedConnectivityClassifier.classify(networkCapabilityFlagsOf(capabilities))
+        return if (network == null) ValidatedConnectivity.Offline else classify(network, capabilities)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun classify(network: Network, capabilities: NetworkCapabilities?): ValidatedConnectivity {
+        val flags = networkCapabilityFlagsOf(capabilities)
+        val effective = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P && flags.hasCellular) {
+            flags.copy(roaming = connectivityManager.getNetworkInfo(network)?.isRoaming ?: true)
+        } else flags
+        return ValidatedConnectivityClassifier.classify(effective)
     }
 }

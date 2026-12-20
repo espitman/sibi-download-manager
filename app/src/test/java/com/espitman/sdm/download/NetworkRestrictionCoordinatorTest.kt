@@ -566,6 +566,30 @@ class NetworkRestrictionCoordinatorTest {
         assertNull(repo.get("held")!!.pauseCause)
     }
 
+    @Test fun roamingIsOptInAndStillRespectsWifiOnly() = runBlocking {
+        assertFalse(SdmSettings().allowRoaming)
+        val flags = NetworkCapabilityFlags(true, true, false, false, true, roaming = true)
+        val roaming = ValidatedConnectivityClassifier.classify(flags)
+        assertFalse(WifiOnlyPolicy.allowsTransfers(false, roaming))
+        assertFalse(WifiOnlyPolicy.allowsTransfers(true, roaming, true))
+        assertTrue(WifiOnlyPolicy.allowsTransfers(false, ValidatedConnectivityClassifier.classify(flags.copy(roaming = false))))
+        val repo = FakeRepo(listOf(queued("file", 42), paused("manual")))
+        val starter = RecordingStarter()
+        val allowance = MutableTransferAllowance(true)
+        val scheduler = DownloadQueueScheduler(repo, { 2 }, starter, transferAllowance = allowance)
+        var allow = false
+        val coordinator = NetworkRestrictionCoordinator(repo, { false }, { roaming }, allowance,
+            scheduler, {}, allowRoaming = { allow })
+        coordinator.apply()
+        assertFalse(allowance.isAllowed())
+        assertEquals(DownloadPauseCause.NETWORK_POLICY, repo.get("file")!!.pauseCause)
+        allow = true
+        coordinator.apply()
+        assertEquals(listOf("file"), starter.startedIds())
+        assertEquals(42L, repo.get("file")!!.downloadedBytes)
+        assertEquals(DownloadState.PAUSED, repo.get("manual")!!.state)
+    }
+
     private fun coordinator(
         repo: FakeRepo,
         allowance: MutableTransferAllowance,

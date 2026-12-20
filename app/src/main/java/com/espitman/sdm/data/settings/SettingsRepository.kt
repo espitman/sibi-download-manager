@@ -36,6 +36,7 @@ data class SdmSettings(
     val dailyPauseMinute: Int = 420,
     val verifyCopies: Boolean = false,
     val battery: BatteryRules = BatteryRules(),
+    val allowRoaming: Boolean = false,
 )
 
 internal fun SdmSettings.validate() {
@@ -74,6 +75,7 @@ class SettingsRepository internal constructor(private val preferences: SharedPre
             .putBoolean("verify_copies", value.verifyCopies)
             .putBoolean("auto_resume", value.autoResume)
             .putBoolean("wifi_only", value.wifiOnly)
+            .putBoolean("allow_roaming", value.allowRoaming)
             .putBoolean("battery_charging_only", value.battery.chargingOnly)
             .putBoolean("battery_pause_low", value.battery.pauseLow)
             .putInt("battery_threshold", value.battery.threshold)
@@ -105,6 +107,7 @@ class SettingsRepository internal constructor(private val preferences: SharedPre
         verifyCopies = preferences.getBoolean("verify_copies", false),
         autoResume = preferences.getBoolean("auto_resume", true),
         wifiOnly = preferences.getBoolean("wifi_only", true),
+        allowRoaming = preferences.getBoolean("allow_roaming", false),
         battery = BatteryRules(
             preferences.getBoolean("battery_charging_only", false),
             preferences.getBoolean("battery_pause_low", false),

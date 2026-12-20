@@ -24,6 +24,7 @@ internal enum class SettingsSearchRow {
     Sites,
     Battery,
     WifiOnly,
+    Roaming,
     SpeedLimit,
     WebPanel,
     SaveLocation,
@@ -140,6 +141,7 @@ internal fun settingsSearchCatalog(
         subtitle = "Pause downloads on mobile data",
         synonyms = listOf("wifi", "wireless", "cellular", "mobile data"),
     ),
+    SettingsSearchItem(SettingsSearchRow.Roaming, "NETWORK", "Allow roaming", "Download while roaming on mobile data", listOf("roaming")),
     SettingsSearchItem(
         row = SettingsSearchRow.SpeedLimit,
         groupTitle = "NETWORK",

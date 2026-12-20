@@ -17,10 +17,11 @@ class NetworkRestrictionCoordinator(
     val batteryBlocked: () -> Boolean = { false },
     private val batteryResume: () -> Boolean = { true },
     private val pauseForBattery: (String) -> Unit = pauseActive,
+    private val allowRoaming: () -> Boolean = { false },
 ) {
     private val mutex = Mutex()
 
-    fun allowsTransfers(): Boolean = !batteryBlocked() && WifiOnlyPolicy.allowsTransfers(wifiOnly(), connectivity())
+    fun allowsTransfers(): Boolean = !batteryBlocked() && WifiOnlyPolicy.allowsTransfers(wifiOnly(), connectivity(), allowRoaming())
 
     fun syncAllowanceFromSnapshot() {
         allowance.setAllowed(allowsTransfers())
@@ -33,7 +34,7 @@ class NetworkRestrictionCoordinator(
     private suspend fun applyLocked() {
         val network = connectivity()
         val battery = batteryBlocked()
-        val allowed = !battery && WifiOnlyPolicy.allowsTransfers(wifiOnly(), network)
+        val allowed = !battery && WifiOnlyPolicy.allowsTransfers(wifiOnly(), network, allowRoaming())
         allowance.setAllowed(allowed)
         repository.awaitInitialized()
         if (allowed) {
