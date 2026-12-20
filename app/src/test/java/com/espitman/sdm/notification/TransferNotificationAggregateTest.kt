@@ -122,6 +122,17 @@ class TransferNotificationAggregateTest {
         assertEquals(20, active.visibleProgress?.percent)
     }
 
+    @Test
+    fun etaRoundsUpAndExcludesInactiveFiles() {
+        val active = record("active", DownloadState.DOWNLOADING, 9, 100)
+        val paused = record("paused", DownloadState.PAUSED, 50, 900)
+        val snapshot = TransferNotificationAggregate.from(listOf(active, paused), 10)
+        assertEquals(10L, snapshot.etaSeconds)
+        assertEquals(null, snapshot.copy(bytesPerSecond = 0).etaSeconds)
+        assertEquals(null, snapshot.copy(remainingBytes = null).etaSeconds)
+        assertEquals(null, snapshot.copy(remainingBytes = 0).etaSeconds)
+    }
+
     private fun record(id: String, state: DownloadState, downloaded: Long, total: Long?) = Download(
         id = id,
         url = "https://example.com/$id",

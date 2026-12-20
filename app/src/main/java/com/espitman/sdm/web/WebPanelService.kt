@@ -73,10 +73,10 @@ class WebPanelService : Service() {
         val file = WebPanelRuntime.fileHandoff.pending.value
         return TransferNotificationCoordinator.PanelStatus(
             title = when { pending != null -> "Web panel access request"; folder != null -> "Choose download folder"; file != null -> "File request from web panel"; else -> "SDM Web panel" },
-            detail = pending?.let { "${it.browser} · ${it.address}. Open SDM to approve." }
+            notice = pending?.let { "${it.browser} · ${it.address}. Open SDM to approve." }
                 ?: folder?.let { "Open SDM to select ${it.category?.label?.lowercase() ?: "the default"} download folder." }
                 ?: file?.let { "${it.browserName}: open SDM to ${if(it.action==com.espitman.sdm.storage.CompletedFileAction.Open) "open" else "share"} ${it.identity.fileName}." }
-                ?: WebPanelRuntime.status.value.error ?: "Local-network access is enabled",
+                ?: WebPanelRuntime.status.value.error,
             stop = stop,
         )
     }

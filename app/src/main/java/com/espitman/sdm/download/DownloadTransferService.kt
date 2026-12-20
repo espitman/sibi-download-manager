@@ -107,7 +107,6 @@ class DownloadTransferService : Service() {
                             if (snapshot.none { it.pauseCause == DownloadPauseCause.BATTERY || it.state in setOf(DownloadState.CONNECTING, DownloadState.DOWNLOADING, DownloadState.QUEUED) || SettingsRepository.get(applicationContext).settings.value.automaticRetry().dueAt(it) != null }) {
                                 notifications.showControlFeedback("Nothing active to pause", snapshot)
                             } else {
-                                notifications.showControlFeedback("Pausing all downloads…", snapshot)
                                 AppRepositories.queueScheduler(applicationContext).pauseAll { id ->
                                     pauseActiveInSession(startId, id)
                                 }
@@ -122,7 +121,6 @@ class DownloadTransferService : Service() {
                                 !AppRepositories.networkRestriction(applicationContext).allowsTransfers() ->
                                     notifications.showControlFeedback("No internet connection · Resume All unavailable", snapshot)
                                 else -> {
-                                    notifications.showControlFeedback("Resuming downloads…", snapshot)
                                     AppRepositories.queueScheduler(applicationContext).resumeAll()
                                 }
                             }

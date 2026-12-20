@@ -11,10 +11,18 @@ internal data class TransferNotificationAggregate(
     val pausedCount: Int,
     val progress: TransferNotificationProgress,
     val bytesPerSecond: Long = 0L,
+    val remainingBytes: Long? = null,
 ) {
     val pendingCount: Int get() = activeCount + queuedCount + pausedCount
 
     val visibleProgress: TransferNotificationProgress? get() = progress.takeIf { activeCount > 0 }
+
+    val etaSeconds: Long?
+        get() {
+            val remaining = remainingBytes ?: return null
+            if (bytesPerSecond <= 0 || remaining <= 0) return null
+            return 1 + (remaining - 1) / bytesPerSecond
+        }
 
     val speedText: String get() = decimalSpeedDisplay(bytesPerSecond).formatted
 
@@ -54,6 +62,7 @@ internal data class TransferNotificationAggregate(
                 activeCount = active.size,
                 queuedCount = downloads.count { it.state == DownloadState.QUEUED },
                 pausedCount = downloads.count { it.state == DownloadState.PAUSED },
+                remainingBytes = total?.minus(downloaded),
                 progress = TransferNotificationProgress.from(downloaded, total),
                 bytesPerSecond = bytesPerSecond.coerceAtLeast(0L),
             )

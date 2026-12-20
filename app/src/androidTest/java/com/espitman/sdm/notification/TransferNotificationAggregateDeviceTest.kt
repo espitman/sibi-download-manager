@@ -1,6 +1,7 @@
 package com.espitman.sdm.notification
 
 import android.app.Notification
+import com.espitman.sdm.R
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -53,13 +54,20 @@ class TransferNotificationAggregateDeviceTest {
                 context.packageName,
                 NotificationExpectation(
                     compactContains = "2 active",
-                    progress = 37,
                     actionTitles = listOf("Pause All"),
                 ),
             )
             val notification = posted.single().notification
             assertTrue(notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("2 active"))
-            assertEquals(37, notification.extras.getInt(Notification.EXTRA_PROGRESS))
+            assertEquals(0, notification.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                for (layout in listOf(notification.contentView, notification.bigContentView)) {
+                    val view = checkNotNull(layout).apply(context, android.widget.FrameLayout(context))
+                    val bar = view.findViewById<android.widget.ProgressBar>(com.espitman.sdm.R.id.transfer_bar)
+                    assertEquals(37, bar.progress)
+                    assertEquals("37%", view.findViewById<android.widget.TextView>(com.espitman.sdm.R.id.transfer_percent).text.toString())
+                }
+            }
 
             coordinator.onServiceTeardown(emptyList(), SdmSettings(downloadComplete = false))
             awaitPosted(manager, context.packageName, NotificationExpectation(empty = true))
@@ -218,7 +226,6 @@ class TransferNotificationAggregateDeviceTest {
         val compactStartsWith: String? = null,
         val contentEquals: String? = null,
         val actionTitles: List<String>? = null,
-        val progress: Int? = null,
         val ongoing: Boolean? = null,
         val empty: Boolean = false,
     )
@@ -275,9 +282,6 @@ class TransferNotificationAggregateDeviceTest {
         if (!expanded.isNullOrEmpty()) return false
         if (!subText.isNullOrEmpty()) return false
         if (expectation.actionTitles != null && actionTitles(notification) != expectation.actionTitles) return false
-        if (expectation.progress != null && notification.extras.getInt(Notification.EXTRA_PROGRESS) != expectation.progress) {
-            return false
-        }
         if (expectation.ongoing == false && notification.flags and Notification.FLAG_ONGOING_EVENT != 0) return false
         return true
     }
@@ -287,19 +291,39 @@ class TransferNotificationAggregateDeviceTest {
         "${item.id}/${item.tag}/$text/${actionTitles(item.notification)}"
     }
 
-    private fun actionTitles(notification: Notification): List<String> =
-        notification.actions.orEmpty().map { it.title.toString() }
+    private fun actionTitles(notification: Notification): List<String> {
+        val layout = notification.bigContentView ?: return emptyList()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val labels = mutableListOf<String>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val view = layout.apply(context, android.widget.FrameLayout(context))
+            for (id in listOf(R.id.transfer_action_0, R.id.transfer_action_1, R.id.transfer_action_2)) {
+                val button = view.findViewById<android.widget.TextView>(id) ?: continue
+                if (button.visibility == android.view.View.VISIBLE) {
+                    assertTrue(button.hasOnClickListeners())
+                    labels.add(button.text.toString())
+                }
+            }
+        }
+        return labels
+    }
 
     private fun assertBulkAction(
         context: Context,
         notification: Notification,
         kind: TransferNotificationActionKind,
     ) {
-        val posted = notification.actions.orEmpty().single { it.title.toString() == TransferNotificationActions.label(kind) }
+        val label = TransferNotificationActions.label(kind)
+        assertTrue(label in actionTitles(notification))
+        val data = TransferNotificationAggregate.from(listOf(
+            record("live", DownloadState.DOWNLOADING, 20L),
+            record("paused", DownloadState.PAUSED, 20L),
+        ))
+        val posted = TransferNotificationCoordinator(context).notificationActions(data, null).single { it.first == label }.second
         val expected = expectedBulkPendingIntent(context, TransferNotificationActions.serviceAction(kind))
-        assertEquals(expected, posted.actionIntent)
+        assertEquals(expected, posted)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            assertTrue(posted.actionIntent.isImmutable)
+            assertTrue(posted.isImmutable)
         }
     }
 

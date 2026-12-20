@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.view.View
+import android.widget.RemoteViews
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
@@ -20,6 +22,7 @@ import com.espitman.sdm.domain.DownloadState
 import com.espitman.sdm.download.DownloadTransferCommand
 import com.espitman.sdm.download.DownloadTransferService
 import com.espitman.sdm.ui.RecentTransferSpeedTracker
+import com.espitman.sdm.ui.formatEta
 
 class TransferNotificationCoordinator(context: Context) {
     private val appContext = context.applicationContext
@@ -145,35 +148,73 @@ class TransferNotificationCoordinator(context: Context) {
     ): Notification {
         val web = panel
         val onlyPanel = web != null && !foreground && aggregate?.pendingCount == 0 && completedSinceStart == 0
-        val summary = controlFeedback?.takeIf { SystemClock.elapsedRealtime() < it.second }?.first
+        val feedback = controlFeedback?.takeIf { SystemClock.elapsedRealtime() < it.second }?.first
+        val summary = feedback
             ?: compactNotificationText(aggregate, completedSinceStart, stalledIds.size)
         val appName = appContext.getString(R.string.app_name)
         val builder = NotificationCompat.Builder(
             appContext,
             if (alert) TransferAlertChannelSpec.ID else if (onlyPanel) "sdm_web" else channelSpec().id,
         )
-            .setSmallIcon(if (aggregate?.activeCount == 0) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_sys_download)
+            .setSmallIcon(R.drawable.ic_transfer_status)
+            .setColor(0xFFFFDA49.toInt())
             .setContentTitle(if (onlyPanel) web?.title else appName)
-            .setContentText(if (onlyPanel) web?.detail else summary)
+            .setContentText(if (onlyPanel) web?.notice else summary)
             .setContentIntent(listPendingIntent())
             .setOngoing(foreground || web != null)
             .setSilent(!alert)
             .setOnlyAlertOnce(!alert)
             .setCategory(if (aggregate?.visibleProgress == null) NotificationCompat.CATEGORY_STATUS else NotificationCompat.CATEGORY_PROGRESS)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        if (aggregate != null && aggregate.pendingCount > 0) {
-            aggregate.visibleProgress?.let { builder.setProgress(it.max, it.percent, it.indeterminate) }
-            addBulkActions(builder, aggregate)
-        }
-        if (web != null) {
-            if (!onlyPanel) {
-                builder.setSubText(web.title.removePrefix("SDM "))
-                builder.setStyle(NotificationCompat.BigTextStyle().bigText("$summary\n${web.detail}"))
+        if (web != null && !onlyPanel) builder.setSubText(web.title.removePrefix("SDM "))
+        val actions = notificationActions(aggregate, web)
+        if (aggregate != null && aggregate.activeCount > 0) {
+            val notice = listOfNotNull(
+                feedback,
+                web?.notice,
+                completedSinceStart.takeIf { it > 0 }?.let { "$it completed" },
+                stalledIds.size.takeIf { it > 0 }?.let { "$it stalled" },
+            ).joinToString(" · ")
+            // The custom layouts own the progress bar and action row, avoiding duplicate system controls.
+            val expanded = transferView(aggregate, expanded = true, notice)
+            bindActions(expanded, actions)
+            builder.setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomContentView(transferView(aggregate, expanded = false, notice))
+                .setCustomBigContentView(expanded)
+        } else if (actions.isNotEmpty()) {
+            val expanded = RemoteViews(appContext.packageName, R.layout.notification_transfer).apply {
+                setTextViewText(R.id.transfer_active, if (onlyPanel) web?.title else summary)
+                setViewVisibility(R.id.transfer_secondary, View.GONE)
+                setViewVisibility(R.id.transfer_percent, View.GONE)
+                setViewVisibility(R.id.transfer_bar, View.GONE)
+                setViewVisibility(R.id.transfer_details, View.GONE)
+                setViewVisibility(R.id.transfer_notice, if (web?.notice.isNullOrBlank()) View.GONE else View.VISIBLE)
+                setTextViewText(R.id.transfer_notice, web?.notice)
             }
-            builder.addAction(0, "Stop panel", web.stop)
+            bindActions(expanded, actions)
+            builder.setStyle(NotificationCompat.DecoratedCustomViewStyle()).setCustomBigContentView(expanded)
         }
         return builder.build()
     }
+
+    private fun transferView(data: TransferNotificationAggregate, expanded: Boolean, notice: String) =
+        RemoteViews(appContext.packageName, R.layout.notification_transfer).apply {
+            val progress = data.progress
+            val counts = buildList {
+                if (data.queuedCount > 0) add("${data.queuedCount} queued")
+                if (data.pausedCount > 0) add("${data.pausedCount} paused")
+            }.joinToString(" · ")
+            setTextViewText(R.id.transfer_active, "${data.activeCount} active")
+            setTextViewText(R.id.transfer_secondary, if (expanded) counts else data.speedText)
+            setTextViewText(R.id.transfer_percent, if (progress.indeterminate) "" else "${progress.percent}%")
+            setProgressBar(R.id.transfer_bar, progress.max, progress.percent, progress.indeterminate)
+            setViewVisibility(R.id.transfer_details, if (expanded) View.VISIBLE else View.GONE)
+            setTextViewText(R.id.transfer_volume, progress.text.replace(".00 ", " "))
+            val eta = data.etaSeconds?.let { " · ${formatEta(it)} left" }.orEmpty()
+            setTextViewText(R.id.transfer_rate, data.speedText + eta)
+            setViewVisibility(R.id.transfer_notice, if (expanded && notice.isNotBlank()) View.VISIBLE else View.GONE)
+            setTextViewText(R.id.transfer_notice, notice)
+        }
 
     fun tryEnterForeground(service: Service): Boolean {
         return try {
@@ -182,7 +223,7 @@ class TransferNotificationCoordinator(context: Context) {
                 ServiceCompat.startForeground(
                     service,
                     TransferNotificationChannelSpec.ONGOING_NOTIFICATION_ID,
-                    ongoingTransferNotification(),
+                    ongoingTransferNotification(latestAggregate),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
                 )
                 serviceAlive = true
@@ -340,8 +381,25 @@ class TransferNotificationCoordinator(context: Context) {
         return TransferNotificationAggregate.from(downloads, bytesPerSecond).also { latestAggregate = it }
     }
 
-    private fun addBulkActions(builder: NotificationCompat.Builder, aggregate: TransferNotificationAggregate) {
-        for (kind in TransferNotificationActions.forAggregate(aggregate)) {
+    private fun bindActions(view: RemoteViews, actions: List<Pair<String, PendingIntent>>) {
+        val ids = intArrayOf(R.id.transfer_action_0, R.id.transfer_action_1, R.id.transfer_action_2)
+        view.setViewVisibility(R.id.transfer_actions, if (actions.isEmpty()) View.GONE else View.VISIBLE)
+        // A pair uses the two edge slots. A lone action uses the center slot.
+        val slots = when (actions.size) {
+            1 -> listOf(null, actions.first(), null)
+            2 -> listOf(actions.first(), null, actions.last())
+            else -> actions
+        }
+        ids.forEachIndexed { index, id ->
+            val action = slots.getOrNull(index)
+            view.setViewVisibility(id, if (action == null) View.GONE else View.VISIBLE)
+            view.setTextViewText(id, action?.first)
+            view.setOnClickPendingIntent(id, action?.second)
+        }
+    }
+
+    internal fun notificationActions(aggregate: TransferNotificationAggregate?, web: PanelStatus?) = buildList {
+        for (kind in aggregate?.let(TransferNotificationActions::forAggregate).orEmpty()) {
             val action = TransferNotificationActions.serviceAction(kind)
             val identity = TransferNotificationPendingIntentSpec.identity(
                 DownloadTransferCommand.BULK_TARGET_ID,
@@ -349,13 +407,9 @@ class TransferNotificationCoordinator(context: Context) {
             ) ?: continue
             val intent = DownloadTransferService.controlIntent(appContext, identity.downloadId, action) ?: continue
             val pendingIntent = bulkActionPendingIntent(identity.requestCode, intent)
-            builder.addAction(
-                android.R.drawable.ic_media_pause.takeIf { kind == TransferNotificationActionKind.PAUSE_ALL }
-                    ?: android.R.drawable.ic_media_play,
-                TransferNotificationActions.label(kind),
-                pendingIntent,
-            )
+            add(TransferNotificationActions.label(kind) to pendingIntent)
         }
+        if (web != null) add("Stop panel" to web.stop)
     }
 
     private fun bulkActionPendingIntent(requestCode: Int, intent: Intent): PendingIntent {
@@ -382,7 +436,7 @@ class TransferNotificationCoordinator(context: Context) {
         )
     }
 
-    internal data class PanelStatus(val title: String, val detail: String, val stop: PendingIntent)
+    internal data class PanelStatus(val title: String, val notice: String?, val stop: PendingIntent)
 
     // Both foreground services own the same Android notification ID. Serialize updates
     // so a panel request cannot overwrite a concurrent progress or teardown update.
