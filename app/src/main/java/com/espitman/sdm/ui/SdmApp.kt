@@ -67,6 +67,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -402,8 +405,17 @@ internal val BottomNavigationHeight = 98.dp + BottomNavigationGap
 internal fun BottomNavigation(selected: Destination, onSelect: (Destination) -> Unit, modifier: Modifier = Modifier) {
     val inactive = sdmColor(0xFF898C8F, 0xFF77736A)
     val background = SdmSurface
-    val edge = sdmColor(0x35D4AF37, 0x304B4431)
+    val edge = sdmColor(0x72D4AF37, 0x304B4431)
     val bottomInset = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    val density = LocalDensity.current
+    val addOffset = 5.dp
+    val glow = SdmGold.copy(alpha = .23f)
+    val barPaint = remember(density, background, glow) {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = background.toArgb()
+            with(density) { setShadowLayer(7.dp.toPx(), 0f, 0f, glow.toArgb()) }
+        }
+    }
     Box(modifier.fillMaxWidth().height(BottomNavigationHeight + bottomInset)
         .padding(start = 8.dp, end = 8.dp, bottom = bottomInset + BottomNavigationGap)) {
         Canvas(Modifier.fillMaxSize()) {
@@ -428,7 +440,10 @@ internal fun BottomNavigation(selected: Destination, onSelect: (Destination) -> 
                 quadraticTo(0f, size.height, 0f, size.height - lowerCorner)
                 close()
             }
-            drawPath(path, background)
+            drawContext.canvas.nativeCanvas.apply {
+                drawPath(path.asAndroidPath(), barPaint)
+                drawCircle(center, (addOffset + 30.dp).toPx(), 26.dp.toPx(), barPaint)
+            }
             drawPath(path, edge, style = Stroke(width = 1.dp.toPx()))
         }
         Row(
@@ -471,7 +486,7 @@ internal fun BottomNavigation(selected: Destination, onSelect: (Destination) -> 
             }
         }
         Column(
-            Modifier.align(Alignment.TopCenter).offset(y = 5.dp).width(84.dp)
+            Modifier.align(Alignment.TopCenter).offset(y = addOffset).width(84.dp)
                 .clickable(interactionSource = addPress, indication = null) { onSelect(Destination.Add) },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
