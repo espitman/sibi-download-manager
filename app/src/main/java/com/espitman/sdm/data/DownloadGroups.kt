@@ -16,9 +16,17 @@ data class DownloadGroup(
     val folderLabel: String = "",
     val schedule: DownloadSchedule? = null,
     val speed: Long? = null,
+    val parallel: Int = 2,
+    val sequential: Boolean = false,
+    val priority: Int = 2,
 ) {
-    init { require(speed == null || speed > 0) }
+    init {
+        require(speed == null || speed > 0)
+        require(parallel in 1..10 && priority in 1..3) { "Invalid group queue settings" }
+    }
+    val slots get() = if (sequential) 1 else parallel
     fun json() = JSONObject().put("schedule", ScheduleCodec.encode(schedule))
+        .put("parallel", parallel).put("priority", priority).put("sequential", sequential)
         .put("speed", speed).put("folderLabel", folderLabel).put("id", id).put("name", name).put("members", JSONArray(members))
 
     companion object {
@@ -27,7 +35,9 @@ data class DownloadGroup(
             return DownloadGroup(row.getString("id"), row.getString("name"),
                 List(ids.length()) { ids.getString(it) }, folder = row.optString("folder").ifBlank { null },
                 folderLabel = row.optString("folderLabel"), schedule = row.opt("schedule")?.let(ScheduleCodec::decode),
-                speed = row.optLong("speed").takeIf { it > 0 })
+                speed = row.optLong("speed").takeIf { it > 0 },
+                parallel = row.optInt("parallel", 2), priority = row.optInt("priority", 2),
+                sequential = row.optBoolean("sequential", false))
         }
     }
 }

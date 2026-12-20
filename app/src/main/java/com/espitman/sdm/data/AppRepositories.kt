@@ -196,6 +196,7 @@ object AppRepositories {
             if (queueScheduler == null) {
                 queueScheduler = DownloadQueueScheduler(
                     repository = downloads(appContext),
+                    groups = DownloadGroups.get(appContext),
                     concurrentLimit = {
                         SettingsRepository.get(appContext).settings.value.simultaneous
                     },

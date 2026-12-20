@@ -21,11 +21,13 @@ class DownloadQueueScheduler(
     private val starter: QueuedTransferStarter,
     private val clock: Clock = Clock.SystemClock,
     private val transferAllowance: TransferAllowance = TransferAllowance { true },
+    private val groups: com.espitman.sdm.data.DownloadGroups? = null,
     private val retryPending: (Download) -> Boolean = { false },
 ) {
     @Volatile var folderMutationBlocked: Boolean = false
     private val mutex = Mutex()
     private val bulkMutex = Mutex()
+    private val groupQueue = GroupQueue()
     private val launchingIds = linkedSetOf<String>()
 
     suspend fun schedule() {
@@ -152,13 +154,8 @@ class DownloadQueueScheduler(
         if (folderMutationBlocked || !transferAllowance.isAllowed()) return emptyList()
         val snapshot = repository.schedulingSnapshot()
         pruneLaunchingLocked(snapshot)
-        val selected = DownloadQueuePolicy.select(
-            downloads = snapshot,
-            maxConcurrent = concurrentLimit.maxConcurrent().coerceIn(1, 10),
-            extraOccupiedIds = launchingIds,
-            excludeIds = excludeIds,
-            nowEpochMillis = clock.currentTimeMillis(),
-        )
+        val selected = groupQueue.select(snapshot, groups?.groups?.value.orEmpty(),
+            concurrentLimit.maxConcurrent().coerceIn(1, 10), launchingIds, excludeIds, clock.currentTimeMillis())
         launchingIds.addAll(selected.map { it.id })
         return selected
     }

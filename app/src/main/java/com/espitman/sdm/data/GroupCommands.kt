@@ -33,6 +33,11 @@ internal class GroupCommands(private val context: Context) {
                     body.has("schedule"), uri != group.folder)
                 return JSONObject().put("message", result)
             }
+            "queue" -> {
+                store.edit(id) { it.copy(parallel = body.getInt("parallel"),
+                    sequential = body.getBoolean("sequential"), priority = body.getInt("priority")) }
+                AppRepositories.queueScheduler(context).schedule()
+            }
             "action" -> {
                 val group = store.groups.value.single { it.id == id }
                 val action = com.espitman.sdm.ui.GroupAction.valueOf(body.getString("operation"))

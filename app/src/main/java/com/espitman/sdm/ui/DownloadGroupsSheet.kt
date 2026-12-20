@@ -104,9 +104,11 @@ internal fun DownloadGroupsSheet(records: List<Download>, selected: Set<String>,
                         GroupLine("Files & order", members.size.toString()) { page = "Manual order" }
                         GroupLine("Group actions") { page = "Group actions" }
                         GroupLine("Group settings") { page = "Group settings" }
+                        GroupLine("Group queue", if (group.sequential) "Sequential" else "Up to ${group.parallel}") { page = "Group queue" }
                         GroupLine("Rename or delete") { page = "Edit group" }
                     }
                     "Group settings" -> GroupPreferences(group, toast) { page = "Overview" }
+                    "Group queue" -> QueuePreferences(group) { page = "Overview" }
                     "Group actions" -> {
                         GroupAction.entries.forEach { action ->
                             val count = members.count { action.eligible(it, settings.automaticRetry()) }
@@ -227,6 +229,40 @@ private fun GroupPreferences(group: DownloadGroup, toast: (String) -> Unit, done
                 if (result == "Group settings saved") { toast(result); done() } else failure = result
             } catch (e: Exception) { failure = e.message ?: "Unable to update group" }
             finally { busy = false }
+        }
+    }
+}
+
+@Composable
+private fun QueuePreferences(group: DownloadGroup, done: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val settings by SettingsRepository.get(context).settings.collectAsState()
+    var parallel by remember { mutableIntStateOf(group.parallel) }
+    var priority by remember { mutableIntStateOf(group.priority) }
+    var sequential by remember { mutableStateOf(group.sequential) }
+    var error by remember { mutableStateOf("") }
+    ToggleRow(SdmIcons.Sort, "Sequential downloads", "One file at a time in manual order", sequential) { sequential = it }
+    if (!sequential) {
+        Text("Simultaneous downloads", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = SdmText)
+        NumberGrid((1..10).toList(), parallel, 5) { parallel = it }
+    }
+    Text("App limit · ${settings.simultaneous} simultaneous downloads", color = SdmMuted, fontSize = 11.sp,
+        modifier = Modifier.padding(vertical = 12.dp))
+    Text("Group priority", color = SdmText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("Low","Normal","High").forEachIndexed { i, label ->
+            SheetButton(label, priority == i + 1, Modifier.weight(1f)) { priority = i + 1 }
+        }
+    }
+    if (error.isNotBlank()) Text(error, color = SdmDanger, fontSize = 12.sp)
+    SheetButton("Save queue", true, Modifier.fillMaxWidth()) {
+        scope.launch {
+            try {
+                GroupCommands(context).perform(org.json.JSONObject().put("command","queue").put("id",group.id)
+                    .put("parallel",parallel).put("priority",priority).put("sequential",sequential))
+                done()
+            } catch (e: Exception) { error = e.message ?: "Could not update queue" }
         }
     }
 }
