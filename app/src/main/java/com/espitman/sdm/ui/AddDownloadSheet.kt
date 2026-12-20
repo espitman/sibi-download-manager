@@ -130,7 +130,16 @@ internal fun AddDownloadSheet(
     val needsDecision = choices?.any { (link, matches) ->
         link in parsedLinks.urls && matches.any { it.id !in copies[link].orEmpty() }
     } == true
-    val canSubmit = !isSubmitting && !checkingFolder && !acting && !checking && !needsDecision && choices != null
+    val ready = !isSubmitting && !checkingFolder && !acting && !checking && !needsDecision
+    val canSubmit = ready && choices != null
+    // Keep the normal palette during each keystroke's history lookup, but block
+    // submission until the review belongs to the current input.
+    val reviewing = ready && choices == null
+    val queueColors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = SdmMuted)
+    val downloadColors = ButtonDefaults.buttonColors(containerColor = SdmGold, contentColor = Color(0xFF080808))
+    fun ButtonColors.whileReviewing(pending: Boolean) = if (pending) copy(
+        disabledContainerColor = containerColor, disabledContentColor = contentColor,
+    ) else this
     replacement?.let { (id, link) ->
         records.find { it.id == id }?.let { record ->
             RefreshDownloadLinksSheet(listOf(record), { replacement = null }, onToast, initialUrl = link)
@@ -433,10 +442,10 @@ internal fun AddDownloadSheet(
         if (requestContext != null) BrowserSessionConsent(useBrowserSession, retainBrowserSession, requestContext.isPrivate, !isSubmitting, { useBrowserSession = it }, { retainBrowserSession = it })
         }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(contentPadding = PaddingValues(horizontal = 8.dp), onClick = { submit(startNow = false) }, enabled = canSubmit, colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = SdmMuted), shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, SdmLine), modifier = Modifier.weight(.58f).height(48.dp)) {
+            Button(contentPadding = PaddingValues(horizontal = 8.dp), onClick = { submit(startNow = false) }, enabled = canSubmit, colors = queueColors.whileReviewing(reviewing), shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, SdmLine), modifier = Modifier.weight(.58f).height(48.dp)) {
                 Text(if (isSubmitting) "$submittedCount/$submittingTotal" else if (parsedLinks.urls.size > 1) "Queue ${parsedLinks.urls.size}" else "Queue", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
-            Button(onClick = { submit(startNow = true) }, enabled = url.isNotBlank() && canSubmit, colors = ButtonDefaults.buttonColors(containerColor = SdmGold, contentColor = Color(0xFF080808)), shape = RoundedCornerShape(15.dp), modifier = Modifier.weight(1.2f).height(48.dp)) {
+            Button(onClick = { submit(startNow = true) }, enabled = url.isNotBlank() && canSubmit, colors = downloadColors.whileReviewing(reviewing && url.isNotBlank()), shape = RoundedCornerShape(15.dp), modifier = Modifier.weight(1.2f).height(48.dp)) {
                 Icon(SdmIcons.Download, null, modifier = Modifier.size(21.dp))
                 Spacer(Modifier.width(9.dp))
                 Text(if (schedule != null) "Add scheduled" else if (parsedLinks.urls.size > 1) "Download ${parsedLinks.urls.size}" else "Download", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
