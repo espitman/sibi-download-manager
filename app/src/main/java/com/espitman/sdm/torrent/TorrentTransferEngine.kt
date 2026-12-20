@@ -137,7 +137,7 @@ class TorrentTransferEngine(private val context: Context, private val capacity: 
                     fileProgress = selectedFiles.associate { it.index to progress.getOrElse(it.index) { 0L }.coerceIn(0L, it.size) },
                     peerDetails = torrent.peerInfo().take(200).map { TorrentPeer(it.ip(), it.client(), it.downSpeed(), it.upSpeed(), it.progress()) },
                     trackers = torrent.trackers().take(200).map { TorrentTracker(it.url(), it.isVerified) }))
-                torrent.setDownloadLimit(record.speedLimitBytesPerSecond?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0)
+                torrent.setDownloadLimit(com.espitman.sdm.data.DownloadGroups.get(context).limit(id, repository.downloads.value)?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0)
                 session.applySettings(SettingsPack().downloadRateLimit(AppRepositories.torrentRateLimit(context)))
                 if (complete && !checking && verified == record.totalBytes && !seed) {
                     torrent.pause()

@@ -466,7 +466,7 @@ private fun FieldTool(label: String, icon: androidx.compose.ui.graphics.vector.I
 }
 
 @Composable
-private fun FolderChoice(
+internal fun FolderChoice(
     selected: String?, label: String, enabled: Boolean, onError: (String) -> Unit,
     checking: Boolean, setChecking: (Boolean) -> Unit,
     select: (String?, String) -> Unit,

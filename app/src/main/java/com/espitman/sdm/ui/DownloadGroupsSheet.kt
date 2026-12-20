@@ -83,7 +83,9 @@ internal fun DownloadGroupsSheet(records: List<Download>, selected: Set<String>,
             selected.isNotEmpty() -> "Choose a group for ${selected.size} selected files."
             else -> "Organize downloads without moving your files."
         }, close, true) {
-        Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+        val scroll = rememberScrollState()
+        LaunchedEffect(page, current) { scroll.scrollTo(0) }
+        Column(Modifier.heightIn(max = 440.dp).verticalScroll(scroll)) {
             if (group == null) {
                 GroupInput(name, "Group name", true, false) { name = it }
                 SheetButton(if (selected.isEmpty()) "Create group" else "Add to group", true, Modifier.fillMaxWidth()) {
@@ -101,8 +103,10 @@ internal fun DownloadGroupsSheet(records: List<Download>, selected: Set<String>,
                     "Overview" -> {
                         GroupLine("Files & order", members.size.toString()) { page = "Manual order" }
                         GroupLine("Group actions") { page = "Group actions" }
+                        GroupLine("Group settings") { page = "Group settings" }
                         GroupLine("Rename or delete") { page = "Edit group" }
                     }
+                    "Group settings" -> GroupPreferences(group, toast) { page = "Overview" }
                     "Group actions" -> {
                         GroupAction.entries.forEach { action ->
                             val count = members.count { action.eligible(it, settings.automaticRetry()) }
@@ -178,5 +182,51 @@ internal fun GroupBanner(header: GroupHeader, collapsed: Boolean, toggle: () -> 
             Text(header.progress?.let { "$it%" } ?: "—", color = SdmGoldHigh, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }
         Icon(SdmIcons.More, "Manage group", Modifier.size(42.dp).clickable(onClick = manage).padding(11.dp), tint = SdmText)
+    }
+}
+
+@Composable
+private fun GroupPreferences(group: DownloadGroup, toast: (String) -> Unit, done: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
+    var folder by remember { mutableStateOf(group.folder) }
+    var label by remember { mutableStateOf(group.folderLabel) }
+    var schedule by remember { mutableStateOf(group.schedule) }
+    var changeSchedule by remember { mutableStateOf(false) }
+    var scheduleOpen by remember { mutableStateOf(false) }
+    var moveCompleted by remember { mutableStateOf(false) }
+    var speed by remember { mutableStateOf(speedDraft(group.speed)) }
+    var busy by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf("") }
+    FolderChoice(folder, label, !busy, toast, checking, { checking = it }) { uri, name ->
+        folder = uri
+        label = name
+        moveCompleted = false
+    }
+    GroupLine("Schedule", scheduleSummary(schedule)) { scheduleOpen = true }
+    if (scheduleOpen) DownloadScheduleSheet(schedule, true, { scheduleOpen = false }) {
+        schedule = it
+        changeSchedule = true
+        scheduleOpen = false
+    }
+    Text("Shared speed limit · MB/s", color = SdmText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    GroupInput(speed, "Unlimited", !busy, false) { speed = it }
+    Text("Shared across active downloads in this group.", fontSize = 11.sp, color = SdmMuted)
+    ToggleRow(SdmIcons.FolderPlain, "Move completed files", "Only to the selected folder", moveCompleted) {
+        if (folder != null) moveCompleted = it else toast("Choose a destination first")
+    }
+    if (failure.isNotBlank()) Text(failure, color = SdmDanger, fontSize = 12.sp)
+    SheetButton(if (busy) "Saving…" else if (moveCompleted) "Save & move files" else "Save settings",
+        true, Modifier.fillMaxWidth()) {
+        if (!checking && !busy) scope.launch {
+            busy = true
+            try {
+                val result = saveGroupPreferences(context, group, schedule, folder, label, speed, moveCompleted,
+                    changeSchedule, folder != group.folder)
+                if (result == "Group settings saved") { toast(result); done() } else failure = result
+            } catch (e: Exception) { failure = e.message ?: "Unable to update group" }
+            finally { busy = false }
+        }
     }
 }

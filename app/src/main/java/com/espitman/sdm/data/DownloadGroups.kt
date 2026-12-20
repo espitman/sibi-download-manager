@@ -1,6 +1,7 @@
 package com.espitman.sdm.data
 
 import android.content.Context
+import com.espitman.sdm.domain.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
@@ -11,14 +12,22 @@ data class DownloadGroup(
     val id: String,
     val name: String,
     val members: List<String>,
+    val folder: String? = null,
+    val folderLabel: String = "",
+    val schedule: DownloadSchedule? = null,
+    val speed: Long? = null,
 ) {
-    fun json() = JSONObject().put("id", id).put("name", name).put("members", JSONArray(members))
+    init { require(speed == null || speed > 0) }
+    fun json() = JSONObject().put("schedule", ScheduleCodec.encode(schedule))
+        .put("speed", speed).put("folderLabel", folderLabel).put("id", id).put("name", name).put("members", JSONArray(members))
 
     companion object {
         fun read(row: JSONObject): DownloadGroup {
             val ids = row.getJSONArray("members")
             return DownloadGroup(row.getString("id"), row.getString("name"),
-                List(ids.length()) { ids.getString(it) })
+                List(ids.length()) { ids.getString(it) }, folder = row.optString("folder").ifBlank { null },
+                folderLabel = row.optString("folderLabel"), schedule = row.opt("schedule")?.let(ScheduleCodec::decode),
+                speed = row.optLong("speed").takeIf { it > 0 })
         }
     }
 }
@@ -29,10 +38,11 @@ class DownloadGroups internal constructor(initial: String, private val persist: 
         List(rows.length()) { DownloadGroup.read(rows.getJSONObject(it)) }
     })
     val groups = current.asStateFlow()
+    fun limit(id: String, records: List<Download>): Long? = effectiveLimit(id, records, groups.value)
     fun named(name: String) = groups.value.firstOrNull { it.name.equals(name.trim(), true) }
 
     private fun save(next: List<DownloadGroup>) {
-        persist(JSONArray(next.map { it.json() }).toString())
+        persist(JSONArray(next.map { it.json().put("folder", it.folder) }).toString())
         current.value = next
     }
 
@@ -82,4 +92,13 @@ class DownloadGroups internal constructor(initial: String, private val persist: 
             }
         }
     }
+}
+
+internal fun effectiveLimit(id: String, records: List<Download>, groups: List<DownloadGroup>): Long? {
+    val individual = records.firstOrNull { it.id == id }?.speedLimitBytesPerSecond
+    val group = groups.firstOrNull { id in it.members } ?: return individual
+    val cap = group.speed ?: return individual
+    val active = records.count { it.publication == null &&
+        (it.state == DownloadState.DOWNLOADING || it.state == DownloadState.CONNECTING) && it.id in group.members }
+    return minOf(individual ?: Long.MAX_VALUE, (cap / active.coerceAtLeast(1)).coerceAtLeast(1))
 }

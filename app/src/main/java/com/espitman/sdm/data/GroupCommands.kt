@@ -19,6 +19,20 @@ internal class GroupCommands(private val context: Context) {
                 require(ids.containsAll(selected)) { "Downloads changed. Refresh and retry." }
                 store.assign(body.getString("name"), selected)
             }
+            "settings", "schedule" -> {
+                val group = store.groups.value.single { it.id == id }
+                val key = body.optString("folder", "keep")
+                val (uri, label) = when (key) {
+                    "keep" -> group.folder to group.folderLabel
+                    "default" -> null to ""
+                    else -> savedGroupFolders(context).single { it.first == key }.let { it.second to it.third }
+                }
+                val schedule = if (body.has("schedule")) com.espitman.sdm.domain.ScheduleCodec.decode(body.get("schedule")) else group.schedule
+                val result = saveGroupPreferences(context, group, schedule, uri, label,
+                    body.optString("speed", speedDraft(group.speed)), body.optBoolean("moveCompleted"),
+                    body.has("schedule"), uri != group.folder)
+                return JSONObject().put("message", result)
+            }
             "action" -> {
                 val group = store.groups.value.single { it.id == id }
                 val action = com.espitman.sdm.ui.GroupAction.valueOf(body.getString("operation"))

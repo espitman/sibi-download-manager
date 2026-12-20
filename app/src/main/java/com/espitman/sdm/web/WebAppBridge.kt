@@ -658,9 +658,13 @@ class WebAppBridge(context: Context) {
                 .put("speedLabel", stats.speedValue + " " + stats.speedUnit)
                 .put("connections", stats.connections))
             .put("saveLocation", AppRepositories.saveLocation(context).current().displayLabel)
+            .put("groupFolders", JSONArray(com.espitman.sdm.data.savedGroupFolders(context).map {
+                JSONObject().put("id", it.first).put("name", it.third)
+            }))
             .put("groups", JSONArray(com.espitman.sdm.data.DownloadGroups.get(context).groups.value.map { group ->
                 val members = group.members.mapNotNull(records.associateBy { it.id }::get)
                 group.copy(members = members.map { it.id }).json()
+                    .put("speedDraft", com.espitman.sdm.data.speedDraft(group.speed))
                     .put("actions", JSONArray(GroupAction.entries.map { action ->
                         JSONObject().put("operation", action.name).put("label", action.label)
                             .put("count", members.count { action.eligible(it, retry) })

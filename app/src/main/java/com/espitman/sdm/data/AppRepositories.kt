@@ -116,7 +116,7 @@ object AppRepositories {
         synchronized(this) {
             transferEngine?.let { return it }
             val appContext = context.applicationContext
-            val individual = com.espitman.sdm.download.IndividualSpeedLimiters(downloads(appContext).downloads, restrictionScope)
+            val individual = com.espitman.sdm.download.IndividualSpeedLimiters(downloads(appContext).downloads, restrictionScope, DownloadGroups.get(appContext))
             return DownloadTransferEngine(
                 destinationPublisher = SafDownloadDestinationPublisher(
                     trees = DocumentsContractTreeAccess(appContext.contentResolver) {
@@ -382,6 +382,7 @@ object AppRepositories {
             val retriever = metadataRetriever()
             val directoryProvider = { AppSpecificDownloadsDirectory.from(appContext) }
             DownloadSubmissionCoordinator(
+                groupFolder = { uri, label -> com.espitman.sdm.storage.explicitFolderAllocator(appContext, uri, label) },
                 groups = DownloadGroups.get(appContext),
                 metadataRetriever = retriever,
                 repository = repo,

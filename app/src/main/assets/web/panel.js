@@ -319,7 +319,8 @@ function phoneDateParts(epoch) {
   const value=Object.fromEntries(parts.map(part=>[part.type,part.value]));
   return {date:`${value.year}-${value.month}-${value.day}`,hour:value.hour,minute:value.minute};
 }
-function showSchedule(row) {
+function showSchedule(row,groupId=null) {
+  state.scheduleGroup=groupId;
   const schedule=row.schedule;
   const time=phoneDateParts(schedule?.start||Date.now()+3600000);
   const kind=schedule?.kind||'NONE';
@@ -837,7 +838,7 @@ function groupInput(value='') {
 function showGroups(id) {
   const groups=state.snapshot?.groups||[], g=groups.find(row=>row.id===id);
   const cmd=(label,action,attrs='')=>`<button data-action="group-command" data-command="${action}" data-group="${escapeText(id||'')}" ${attrs}>${escapeText(label)}</button>`;
-  const content=g?groupInput(g.name)+cmd('Rename','rename')+g.actions.map(a=>cmd(a.label+' · '+a.count,'action','data-operation="'+escapeText(a.operation)+'"')).join('')+g.members.map((member,index)=>{
+  const content=g?groupInput(g.name)+cmd('Rename','rename')+`<label>Save to<select id="group-folder"><option value="keep">${escapeText(g.folderLabel||'Default')}</option><option value="default">Default</option>${(state.snapshot.groupFolders||[]).map(f=>`<option value="${escapeText(f.id)}">${escapeText(f.name)}</option>`).join('')}</select></label><label>Shared speed limit · MB/s<input id="group-speed" value="${escapeText(g.speedDraft)}" placeholder="Unlimited"></label><label><input type="checkbox" id="group-move">Move completed files</label>`+cmd('Save settings','settings')+cmd('Schedule','schedule')+g.actions.map(a=>cmd(a.label+' · '+a.count,'action','data-operation="'+escapeText(a.operation)+'"')).join('')+g.members.map((member,index)=>{
     const attrs=`data-member="${escapeText(member)}"`;
     return `<p>${index+1}. ${escapeText(state.snapshot.downloads.find(row=>row.id===member)?.name||'')}</p>${cmd('↑','move',attrs+' data-direction="-1"')}${cmd('↓','move',attrs+' data-direction="1"')}${cmd('Remove','remove',attrs)}`;
   }).join(''):groupInput()+groups.map(row=>`<p><button data-action="groups" data-group="${escapeText(row.id)}">${escapeText(row.name)}</button></p>`).join('');
@@ -852,7 +853,9 @@ async function act(action,control=null) {
   if(action==='groups')return showGroups(control?.dataset.group);
   if(action==='group-command'){
     const {command,group:id,member,direction,operation}=control.dataset;
-    const result=await api('groups',{command,id,operation,member,direction:Number(direction),name:$('#group-name').value,ids:[...state.selected]});
+    if(command==='schedule')return showSchedule(state.snapshot.groups.find(g=>g.id===id),id);
+    const options=command==='settings'?{folder:$('#group-folder').value,speed:$('#group-speed').value,moveCompleted:$('#group-move').checked}:{};
+    const result=await api('groups',{command,id,operation,member,...options,direction:Number(direction),name:$('#group-name').value,ids:[...state.selected]});
     $('#modal').close();await refresh();
     if(operation==='REFRESH'&&result.ids.length){state.selected=new Set(result.ids);return showBulkLinkRefresh();}
     if(result.message)return showModal('Group results','<pre>'+escapeText(result.message)+'</pre>');
@@ -972,7 +975,7 @@ async function act(action,control=null) {
   if(action==='apply-schedule') {
     try {
       const schedule=scheduleDraft();
-      await api('download/schedule',{id:state.detail,schedule});$('#modal').close();toast('Schedule updated on your phone');await refresh();render();
+      if(state.scheduleGroup)await api('groups',{id:state.scheduleGroup,command:'schedule',schedule});else await api('download/schedule',{id:state.detail,schedule});$('#modal').close();toast('Schedule updated on your phone');await refresh();render();
     }catch(error){$('#schedule-error').textContent=error.message;}return;
   }
   if(action==='refresh') return refresh();
