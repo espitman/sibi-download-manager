@@ -137,6 +137,7 @@ fun SdmApp(
     val downloadsUiState = rememberDownloadsUiState()
     val filesUiState = rememberFilesUiState()
     val settingsUiState = rememberSettingsUiState()
+    var browserHeader by remember { mutableStateOf<BrowserHeader?>(null) }
     var destination by rememberSaveable { mutableStateOf(Destination.Downloads) }
     var showAddDownload by rememberSaveable { mutableStateOf(false) }
     var torrentLink by remember { mutableStateOf<String?>(null) }
@@ -187,7 +188,13 @@ fun SdmApp(
                     ) { targetDestination ->
                         when (targetDestination) {
                             Destination.Downloads, Destination.Add -> DownloadsTopBar(downloadsUiState)
-                            Destination.Browser -> Unit // Browser owns its toolbar and start page header.
+                            Destination.Browser -> AppHeader(
+                                "Browser", privateMode = browserHeader?.privateMode == true,
+                                showSearch = false, showMore = false,
+                                trailing = {
+                                    browserHeader?.let { BrowserControls(it.count, it.openTabs, it.openMenu) }
+                                },
+                            )
                             Destination.Files -> FilesTopBar(
                                 uiState = filesUiState,
                                 onToast = { toastMessage = it; toastSequence++ },
@@ -229,6 +236,7 @@ fun SdmApp(
                                 },
                             ) }
                             Destination.Browser -> BrowserScreen(
+                                onHeaderChange = { browserHeader = it },
                                 requestedUrl = browserSignInUrl,
                                 onDownloadRequested = { request ->
                                     if (browserRepairTarget != null) browserRepairRequest = request
@@ -330,6 +338,8 @@ internal fun appHeaderActions(
     AppHeaderActions(search = showSearch, more = showMore, sort = showSort, privateBadge = false)
 }
 
+internal val AppHeaderHeight = 63.dp
+
 @Composable
 internal fun AppHeader(
     title: String,
@@ -355,7 +365,7 @@ internal fun AppHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = designHeaderTopSpace())
-                .height(63.dp)
+                .height(AppHeaderHeight)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

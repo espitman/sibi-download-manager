@@ -69,7 +69,7 @@ internal fun BrowserOptionsMenu(
     hasPage: Boolean, bookmarked: Boolean, active: Int,
 ) {
     if (!expanded) return
-    val menuTop = with(LocalDensity.current) { designHeaderTopSpace().roundToPx() }
+    val menuTop = with(LocalDensity.current) { -AppHeaderHeight.roundToPx() }
     Box(Modifier.fillMaxWidth().padding(end = 6.dp)) {
         Popup(Alignment.TopEnd, offset = IntOffset(0, menuTop), onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
             Surface(Modifier.width(268.dp), shape = RoundedCornerShape(20.dp),

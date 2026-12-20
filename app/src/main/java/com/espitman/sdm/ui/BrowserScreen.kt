@@ -97,9 +97,17 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+internal class BrowserHeader(
+    val count: Int,
+    val privateMode: Boolean,
+    val openTabs: () -> Unit,
+    val openMenu: () -> Unit,
+)
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun BrowserScreen(
+    onHeaderChange: (BrowserHeader?) -> Unit,
     requestedUrl: String? = null,
     onDownloadRequested: (BrowserDownloadRequest) -> Unit = {},
     onOpenDownloads: () -> Unit = {},
@@ -357,8 +365,14 @@ internal fun BrowserScreen(
 
     Column(Modifier.fillMaxSize().background(SdmBackground)) {
         val landing = currentUrl == null
-        val controls: @Composable () -> Unit = {
-            BrowserControls(tabs.tabs.size, { hideAddressChrome(); tabsOpen = true }, { hideAddressChrome(); menuOpen = true })
+        DisposableEffect(tabs.tabs.size, tabs.active.isPrivate) {
+            onHeaderChange(BrowserHeader(
+                count = tabs.tabs.size,
+                privateMode = tabs.active.isPrivate,
+                openTabs = { hideAddressChrome(); tabsOpen = true },
+                openMenu = { hideAddressChrome(); menuOpen = true },
+            ))
+            onDispose { onHeaderChange(null) }
         }
         BrowserOptionsMenu(
             expanded = menuOpen,
@@ -400,7 +414,6 @@ internal fun BrowserScreen(
             },
             onSettings = { menuOpen = false; settingsOpen = true },
         )
-        AppHeader("Browser", privateMode = tabs.active.isPrivate, showSearch = false, showMore = false, trailing = controls)
         val compact = !landing && !addressFocused
         Row(Modifier.fillMaxWidth()
             .padding(horizontal = if (compact) 2.dp else if (addressFocused) 8.dp else 16.dp, vertical = 6.dp),
