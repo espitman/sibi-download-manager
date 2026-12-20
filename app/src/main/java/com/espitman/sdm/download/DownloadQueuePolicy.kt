@@ -35,14 +35,23 @@ object DownloadQueuePolicy {
     ): List<Download> {
         val limit = maxConcurrent.coerceAtLeast(0)
         val occupying = occupyingIds(downloads, extraOccupiedIds)
-        val freeSlots = (limit - occupying.size).coerceAtLeast(0)
-        if (freeSlots == 0) return emptyList()
-        return downloads
-            .filter {
-                readyToStart(it, nowEpochMillis) && it.id !in occupying && it.id !in excludeIds
-            }
+        if (limit == 0) return emptyList()
+        val busy = downloads.filter { it.id in occupying }
+        var freeSlots = (limit - busy.count { it.publication == null }).coerceAtLeast(0)
+        val copying = busy.mapNotNull { item ->
+            item.destinationTreeUri?.takeIf { item.publication != null }?.let(CopyLanes::key)
+        }.toMutableSet()
+        return downloads.asSequence()
+            .filter { readyToStart(it, nowEpochMillis) && it.id !in occupying && it.id !in excludeIds }
             .sortedWith(queueOrder)
-            .take(freeSlots)
+            .filter { candidate ->
+                val tree = candidate.destinationTreeUri
+                when {
+                    candidate.publication != null && tree != null -> copying.add(CopyLanes.key(tree))
+                    freeSlots <= 0 -> false
+                    else -> { freeSlots--; true }
+                }
+            }.toList()
     }
 
     val queueOrder: Comparator<Download> = DownloadQueueOrder.comparator

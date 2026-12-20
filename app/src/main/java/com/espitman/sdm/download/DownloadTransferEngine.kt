@@ -36,7 +36,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import javax.net.ssl.SSLException
 import java.nio.file.AtomicMoveNotSupportedException
@@ -197,7 +196,13 @@ class DownloadTransferEngine(
             return@withContext
         }
 
-        val segmentPlan = preservedSegments ?: SegmentedTransferPolicy.plan(
+        if (existingDownload.destinationTreeUri != null && (existingDownload.totalBytes ?: 0L) > StagingQuota.LIMIT) {
+            reportFailure(repository, downloadId, StagingQuota.OVERSIZED)
+            return@withContext
+        }
+        val avoidMerge = existingDownload.destinationTreeUri != null &&
+            (existingDownload.totalBytes ?: 0L) > StagingQuota.LIMIT / 2
+        val segmentPlan = preservedSegments ?: if (avoidMerge) null else SegmentedTransferPolicy.plan(
             download = existingDownload,
             resumeOffset = resumeOffset,
             segmentCount = segmentCount(),
@@ -434,6 +439,10 @@ class DownloadTransferEngine(
 
                     val knownFinalSize = expectedTotal
                         ?: body.contentLength().takeIf { it >= 0L && !sendRange }
+                    if (existingDownload.destinationTreeUri != null && (knownFinalSize ?: 0L) > StagingQuota.LIMIT) {
+                        reportFailure(repository, downloadId, StagingQuota.OVERSIZED)
+                        return@withContext
+                    }
                     val localProbePath = if (pendingFreshRestart) {
                         DownloadPartFile.restartForDestination(destinationFile)
                     } else {
@@ -497,7 +506,7 @@ class DownloadTransferEngine(
                     var lastReportedAtEpochMillis = clock.currentTimeMillis()
                     var extraResumeBytes = false
 
-                    FileOutputStream(writeFile, appendToWriteFile).use { fileOutputStream ->
+                    TransferOutput(writeFile, appendToWriteFile).use { fileOutputStream ->
                         HttpConnectionTelemetry.track(downloadId, body.byteStream()).use { inputStream ->
                             val buffer = ByteArray(bufferSizeBytes)
 
@@ -707,7 +716,7 @@ class DownloadTransferEngine(
                     var remainingPrefix = tempFile.length()
                     ranges.forEachIndexed { index, range ->
                         var remaining = minOf(remainingPrefix, range.length)
-                        FileOutputStream(segmentFiles[index]).use { output ->
+                        TransferOutput(segmentFiles[index]).use { output ->
                             while (remaining > 0L) {
                                 currentCoroutineContext().ensureActive()
                                 val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
@@ -765,7 +774,7 @@ class DownloadTransferEngine(
             if (parent != null && !parent.exists() && !parent.mkdirs()) {
                 throw IOException("Could not create temporary download directory: ${parent.path}")
             }
-            FileOutputStream(tempFile, false).use { merged ->
+            TransferOutput(tempFile, false).use { merged ->
                 segmentFiles.forEach { segment ->
                     segment.inputStream().use { it.copyTo(merged, bufferSizeBytes) }
                 }
@@ -819,7 +828,7 @@ class DownloadTransferEngine(
         }
 
         var expectedStart = 0L
-        FileOutputStream(tempFile, false).use { output ->
+        TransferOutput(tempFile, false).use { output ->
             for ((start, end, artifact) in artifacts) {
                 if (start != expectedStart) break
                 val expectedLength = end - start + 1L
@@ -914,7 +923,7 @@ class DownloadTransferEngine(
                 }
                 output.parentFile?.mkdirs()
                 var received = skip
-                FileOutputStream(output, skip > 0L).use { stream ->
+                TransferOutput(output, skip > 0L).use { stream ->
                     HttpConnectionTelemetry.track(downloadId, body.byteStream()).use { input ->
                         val buffer = ByteArray(bufferSizeBytes)
                         while (true) {

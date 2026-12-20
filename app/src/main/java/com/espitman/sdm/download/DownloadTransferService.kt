@@ -293,7 +293,7 @@ class DownloadTransferService : Service() {
         serviceScope.launch {
             combine(
                 AppRepositories.downloads(applicationContext).downloads
-                    .map { downloads -> downloads.map { it.id to it.state } }
+                    .map { downloads -> downloads.map { Triple(it.id, it.state, it.publication != null) } }
                     .distinctUntilChanged(),
                 SettingsRepository.get(applicationContext).settings
                     .map { it.simultaneous }
