@@ -22,6 +22,7 @@ import androidx.compose.runtime.*
 import com.espitman.sdm.data.settings.SettingsRepository
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -277,7 +278,7 @@ internal fun SettingsScreen(
 }
 
 @Composable
-internal fun SettingsSheet(icon: ImageVector, eyebrow: String, title: String, description: String, onDismiss: () -> Unit, visible: Boolean, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsSheet(icon: ImageVector, eyebrow: String, title: String, description: String, onDismiss: () -> Unit, visible: Boolean, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val motion = rememberSdmSheetMotion(visible)
     var panelHeight by remember { mutableIntStateOf(0) }
     val extraTravel = with(LocalDensity.current) { 24.dp.toPx() }
@@ -288,7 +289,14 @@ internal fun SettingsSheet(icon: ImageVector, eyebrow: String, title: String, de
                 Column(Modifier.padding(17.dp)) {
                     Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp).size(width = 42.dp, height = 4.dp).background(Color(0xFF514F48), CircleShape))
                     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(44.dp).background(sdmColor(0xFF211F16, 0xFFF2EAD2), RoundedCornerShape(13.dp)).border(1.dp, Color(0xFFD4AF37).copy(alpha = .32f), RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) { Icon(icon, null, tint = SdmGoldHigh, modifier = Modifier.size(21.dp)) }
+                        val leadingShape = RoundedCornerShape(13.dp)
+                        Box(Modifier.size(44.dp).background(sdmColor(0xFF211F16, 0xFFF2EAD2), leadingShape)
+                            .border(1.dp, Color(0xFFD4AF37).copy(alpha = .32f), leadingShape)
+                            .then(if (onBack == null) Modifier else Modifier.clip(leadingShape).clickable(onClick = onBack)),
+                            contentAlignment = Alignment.Center) {
+                            Icon(if (onBack == null) icon else SdmIcons.Back, if (onBack == null) null else "Back",
+                                tint = SdmGoldHigh, modifier = Modifier.size(21.dp))
+                        }
                         Column(Modifier.weight(1f)) {
                             Text(eyebrow, color = SdmGoldHigh, fontSize = 11.sp, lineHeight = 13.2.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.43.sp)
                             // Preserve the reference's wrapping with the embedded font's narrower advances.

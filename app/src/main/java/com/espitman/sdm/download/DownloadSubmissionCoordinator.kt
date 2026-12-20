@@ -55,7 +55,7 @@ class DownloadSubmissionCoordinator(
     private val queueScheduler: DownloadQueueScheduler,
     private val clock: Clock = Clock.SystemClock,
     private val idFactory: IdFactory = IdFactory.Default,
-    private val groupFolder: ((String, String) -> DestinationAllocator)? = null,
+    private val groupFolder: ((String?, String, List<String>) -> DestinationAllocator)? = null,
     private val groups: com.espitman.sdm.data.DownloadGroups? = null,
     private val destinationAllocator: DestinationAllocator = AppPrivateDestinationAllocator(
         directory = { directoryProvider.getDownloadsDirectory() },
@@ -177,9 +177,12 @@ class DownloadSubmissionCoordinator(
             var reservedTempFile: File? = null
             var persistedDownloadId: String? = null
             try {
-                val group = groups?.named(groupName)
+                val prepared = groups?.prepare(groupName)
+                val group = prepared?.first
                 val allocated = withContext(Dispatchers.IO) {
-                    val saved = group?.folder?.let { requireNotNull(groupFolder)(it, group.folderLabel) }
+                    val saved = if (destinationAllocatorOverride == null && prepared != null &&
+                        (prepared.first.folder != null || prepared.second.isNotEmpty()))
+                        requireNotNull(groupFolder)(prepared.first.folder, prepared.first.folderLabel, prepared.second) else null
                     (destinationAllocatorOverride ?: saved ?: destinationAllocator).allocate(metadata.suggestedFilename, metadata.contentType)
                 }
                 reservedTempFile = allocated.partFile

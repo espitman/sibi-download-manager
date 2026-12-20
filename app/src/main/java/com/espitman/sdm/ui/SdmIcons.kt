@@ -17,6 +17,7 @@ internal object SdmIcons {
     val Image = outline("Image", "M3 3h18v18H3zM3 17l5-5 4 4 4-6 5 7M9 7h.01")
     val Archive = outline("Archive", "M4 3h16v18H4zM11 3v3h2v3h-2v3h2v3h-2M10 16h4v3h-4z")
     val File = outline("File", "M6 3h8l4 4v14H6zM14 3v5h4")
+    val Layers = outline("Layers", "M12 3L22 8L12 13L2 8ZM2 12L12 17L22 12M2 16L12 21L22 16", 1.9f)
     val Folder = outline("Folder", "M3 7h7l2 2h9v10H3zM3 7V5h7l2 2")
     val Settings = outline("Settings", "M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0M5 12a7 7 0 1 1 14 0a7 7 0 1 1-14 0M12 2v3M12 19v3M2 12h3M19 12h3")
     val Add = outline("Add", "M12 5v14M5 12h14")

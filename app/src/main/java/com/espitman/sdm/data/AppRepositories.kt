@@ -383,7 +383,7 @@ object AppRepositories {
             val retriever = metadataRetriever()
             val directoryProvider = { AppSpecificDownloadsDirectory.from(appContext) }
             DownloadSubmissionCoordinator(
-                groupFolder = { uri, label -> com.espitman.sdm.storage.explicitFolderAllocator(appContext, uri, label) },
+                groupFolder = { uri, label, path -> com.espitman.sdm.storage.groupAllocator(appContext, uri, label, path) },
                 groups = DownloadGroups.get(appContext),
                 metadataRetriever = retriever,
                 repository = repo,

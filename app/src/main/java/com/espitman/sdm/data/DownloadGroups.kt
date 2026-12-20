@@ -19,6 +19,12 @@ data class DownloadGroup(
     val parallel: Int = 2,
     val sequential: Boolean = false,
     val priority: Int = 2,
+    val parent: String? = null,
+    val inheritFolder: Boolean = folder == null,
+    val inheritSchedule: Boolean = schedule == null,
+    val inheritSpeed: Boolean = speed == null,
+    val mirror: Boolean = false,
+    val used: Long = 0,
 ) {
     init {
         require(speed == null || speed > 0)
@@ -26,6 +32,8 @@ data class DownloadGroup(
     }
     val slots get() = if (sequential) 1 else parallel
     fun json() = JSONObject().put("schedule", ScheduleCodec.encode(schedule))
+        .put("parent", parent).put("used", used).put("mirror", mirror)
+        .put("inheritFolder", inheritFolder).put("inheritSpeed", inheritSpeed).put("inheritSchedule", inheritSchedule)
         .put("parallel", parallel).put("priority", priority).put("sequential", sequential)
         .put("speed", speed).put("folderLabel", folderLabel).put("id", id).put("name", name).put("members", JSONArray(members))
 
@@ -37,6 +45,11 @@ data class DownloadGroup(
                 folderLabel = row.optString("folderLabel"), schedule = row.opt("schedule")?.let(ScheduleCodec::decode),
                 speed = row.optLong("speed").takeIf { it > 0 },
                 parallel = row.optInt("parallel", 2), priority = row.optInt("priority", 2),
+                parent = row.optString("parent").ifBlank { null }, used = row.optLong("used", 0),
+                inheritFolder = row.optBoolean("inheritFolder", row.optString("folder").isBlank()),
+                inheritSchedule = row.optBoolean("inheritSchedule", row.isNull("schedule")),
+                inheritSpeed = row.optBoolean("inheritSpeed", row.optLong("speed") <= 0),
+                mirror = row.optBoolean("mirror"),
                 sequential = row.optBoolean("sequential", false))
         }
     }
@@ -49,26 +62,48 @@ class DownloadGroups internal constructor(initial: String, private val persist: 
     })
     val groups = current.asStateFlow()
     fun limit(id: String, records: List<Download>): Long? = effectiveLimit(id, records, groups.value)
-    fun named(name: String) = groups.value.firstOrNull { it.name.equals(name.trim(), true) }
+    fun named(name: String): DownloadGroup? {
+        val tree = GroupTree(groups.value)
+        return tree.rows.firstOrNull { tree.path(it).equals(name.trim(), true) }
+    }
+
+    @Synchronized internal fun prepare(name: String): Pair<DownloadGroup, List<String>>? {
+        if (name.isBlank()) return null
+        val g = named(name) ?: assign(name, emptyList())
+        val tree = GroupTree(groups.value)
+        return tree.resolved(g) to tree.directories(g)
+    }
 
     private fun save(next: List<DownloadGroup>) {
+        val tree = GroupTree(next)
+        next.forEach { com.espitman.sdm.storage.validateDirectoryNames(tree.directories(it)) }
         persist(JSONArray(next.map { it.json().put("folder", it.folder) }).toString())
         current.value = next
     }
 
     private fun checked(name: String) = name.trim().also {
+        require('›' !in it) { "Use a separate name for each level" }
         require(it.length in 1..64 && it.none(Char::isISOControl)) { "Enter a group name of 1–64 characters" }
     }
 
     @Synchronized fun assign(name: String, ids: List<String>): DownloadGroup {
-        val label = checked(name)
-        val group = named(label) ?: DownloadGroup(UUID.randomUUID().toString(), label, emptyList())
-        val updated = group.copy(members = (group.members + ids).distinct())
+        val parts = name.split('›').map(::checked)
+        require(parts.size <= GROUP_DEPTH) { "Groups can have up to three levels" }
+        val all = groups.value.toMutableList()
+        var parent: String? = null
+        for (part in parts) {
+            val found = all.firstOrNull { it.parent == parent && it.name.equals(part, true) }
+                ?: DownloadGroup(UUID.randomUUID().toString(), part, emptyList(), parent = parent).also { all += it }
+            parent = found.id
+        }
+        val group = all.single { it.id == parent }
+        val updated = group.copy(members = (group.members + ids).distinct(),
+            used = if (ids.isEmpty()) group.used else (all.maxOf { it.used } + 1))
         val selected = ids.toSet()
-        val rows = groups.value.map {
+        val rows = all.map {
             if (it.id == group.id) updated else it.copy(members = it.members.filterNot(selected::contains))
         }
-        save(if (group in groups.value) rows else rows + updated)
+        save(rows)
         return updated
     }
 
@@ -77,7 +112,11 @@ class DownloadGroups internal constructor(initial: String, private val persist: 
         val next = transform(old)
         require(next.id == id && old.members.containsAll(next.members) && next.members.distinct() == next.members)
         val label = checked(next.name)
-        require(named(label)?.id?.let { it == id } != false) { "Group name already exists" }
+        if (old.parent != next.parent) {
+            val tree = GroupTree(groups.value)
+            require(tree.canMove(old, next.parent?.let(tree::get))) { "Invalid parent, duplicate name or more than three levels" }
+        }
+        require(groups.value.none { it.id != id && it.parent == next.parent && it.name.equals(label, true) }) { "Group name already exists" }
         save(groups.value.map { if (it.id == id) next.copy(name = label) else it })
     }
 
@@ -89,7 +128,10 @@ class DownloadGroups internal constructor(initial: String, private val persist: 
         group.copy(members = list)
     }
 
-    @Synchronized fun delete(id: String) = save(groups.value.filterNot { it.id == id })
+    @Synchronized fun delete(id: String) {
+        require(groups.value.none { it.parent == id }) { "Move or delete subgroups first" }
+        save(groups.value.filterNot { it.id == id })
+    }
 
     companion object {
         @Volatile private var instance: DownloadGroups? = null
@@ -107,8 +149,11 @@ class DownloadGroups internal constructor(initial: String, private val persist: 
 internal fun effectiveLimit(id: String, records: List<Download>, groups: List<DownloadGroup>): Long? {
     val individual = records.firstOrNull { it.id == id }?.speedLimitBytesPerSecond
     val group = groups.firstOrNull { id in it.members } ?: return individual
-    val cap = group.speed ?: return individual
+    val tree = GroupTree(groups)
+    val owner = tree.speedOwner(group)
+    val cap = owner.speed ?: return individual
+    val pool = tree.branch(owner).filter { tree.speedOwner(it).id == owner.id }.flatMap { it.members }.toHashSet()
     val active = records.count { it.publication == null &&
-        (it.state == DownloadState.DOWNLOADING || it.state == DownloadState.CONNECTING) && it.id in group.members }
+        (it.state == DownloadState.DOWNLOADING || it.state == DownloadState.CONNECTING) && it.id in pool }
     return minOf(individual ?: Long.MAX_VALUE, (cap / active.coerceAtLeast(1)).coerceAtLeast(1))
 }

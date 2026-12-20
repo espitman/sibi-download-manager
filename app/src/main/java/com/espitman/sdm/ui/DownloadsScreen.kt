@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -713,26 +714,48 @@ internal fun InteractiveDownloadsScreen(
             val layout = groupLayout(visibleDownloads.map { it.id }, if (reorderMode) emptyList() else groups, records)
             val cardsById = visibleDownloads.associateBy { it.id }
             val renderedDownloads = if (reorderPreviewIds.isEmpty()) layout.ids.filter {
-                it in layout.headers || layout.owners[it] !in collapsedGroups
+                !layout.hidden(it, collapsedGroups) || layout.visibleHeaders(it, collapsedGroups).isNotEmpty()
             }.mapNotNull(cardsById::get) else
                 visibleDownloads.filter { draggingQueuedId == null || it.id !in draggedGroupIds || it.id == draggingQueuedId }
                     .sortedBy { previewRanks[it.id] ?: Int.MAX_VALUE }
             if (renderedDownloads.isEmpty()) {
                 item { EmptyDownloads(uiState.category) }
             } else {
-                items(renderedDownloads, key = { it.id }) { item ->
-                    layout.headers[item.id]?.let { header ->
-                        val collapsed = header.id in collapsedGroups
-                        GroupBanner(header, collapsed, {
-                            collapsedGroups = if (collapsed) collapsedGroups - header.id else collapsedGroups + header.id
-                        }, { groupDialog = header.id })
+                itemsIndexed(renderedDownloads, key = { _, row -> row.id }) { index, item ->
+                    val root = layout.owners[item.id]?.firstOrNull()
+                    fun sameTree(at: Int) = root != null &&
+                        renderedDownloads.getOrNull(at)?.let { layout.owners[it.id]?.firstOrNull() } == root
+                    val fromPrevious = sameTree(index - 1)
+                    val toNext = sameTree(index + 1)
+                    val cardGap = 10.dp
+                    val headers = layout.visibleHeaders(item.id, collapsedGroups)
+                    val hidden = layout.hidden(item.id, collapsedGroups)
+                    val accent = SdmGold.copy(alpha = .8f)
+                    fun Modifier.groupLine(first: Boolean, tail: androidx.compose.ui.unit.Dp) =
+                        if (root == null) this else drawWithContent {
+                            drawContent()
+                            val x = (-8).dp.toPx()
+                            val start = if (first) 6.dp.toPx() else 0f
+                            drawLine(accent, Offset(x, start), Offset(x, size.height + tail.toPx()),
+                                strokeWidth = 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        }
+                    if (headers.isNotEmpty()) {
+                        Column(Modifier.groupLine(!fromPrevious, if (hidden && !toNext) (-15).dp else 0.dp)) {
+                            headers.forEach { header ->
+                                val collapsed = header.id in collapsedGroups
+                                GroupBanner(header, collapsed, {
+                                    collapsedGroups = if (collapsed) collapsedGroups - header.id else collapsedGroups + header.id
+                                }, { groupDialog = header.id })
+                            }
+                        }
                     }
-                    if (layout.owners[item.id] in collapsedGroups) return@items
+                    if (hidden) return@itemsIndexed
                     val canReorder = canReorderDownloadCard(item, uiState.category, uiState.query,
                         false, reorderMode)
                     val insertionGold = SdmGold
                     Box(
                         Modifier.fillMaxWidth()
+                            .groupLine(!fromPrevious && headers.isEmpty(), if (toNext) cardGap else (-6).dp)
                             .then(if (draggingQueuedId == item.id) Modifier else Modifier.animateItem(
                                 fadeInSpec = null,
                                 fadeOutSpec = null,
@@ -867,7 +890,7 @@ internal fun InteractiveDownloadsScreen(
                         )
                     }
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(cardGap))
                 }
             }
         }
@@ -1218,7 +1241,7 @@ private fun DownloadSelectionToolbar(
                 verticalAlignment = Alignment.CenterVertically) {
                 SelectionActionButton("Pause", SdmIcons.Pause, Modifier.width(actionWidth), canPause, onPause)
                 SelectionActionButton("Resume", SdmIcons.Play, Modifier.width(actionWidth), canResume, onResume)
-                SelectionActionButton("Group", SdmIcons.FolderPlain, Modifier.width(actionWidth), true, onGroup)
+                SelectionActionButton("Group", SdmIcons.Layers, Modifier.width(actionWidth), true, onGroup)
                 SelectionActionButton("Reorder", SdmIcons.Reorder, Modifier.width(actionWidth), canReorder, onReorder)
                 SelectionActionButton("Delete", SdmIcons.Delete, Modifier.width(actionWidth), true, onDelete, danger = true)
                 SelectionActionButton("Refresh links", SdmIcons.Link, Modifier.width(actionWidth), canRefresh, onRefresh)
@@ -1321,7 +1344,7 @@ internal fun DownloadTabs(
                                     Triple("Pause All", SdmIcons.Pause, onPauseAll),
                                 )
                             }
-                            val storage = listOfNotNull(onGroups?.let { Triple("Download groups", SdmIcons.FolderPlain, it) }, onQueueSpace?.let { Triple("Queue storage", SdmIcons.FolderPlain, it) })
+                            val storage = listOfNotNull(onGroups?.let { Triple("Download groups", SdmIcons.Layers, it) }, onQueueSpace?.let { Triple("Queue storage", SdmIcons.FolderPlain, it) })
                             (actions + storage + listOf(Triple("Import links", SdmIcons.File, onImport), Triple("Export links", SdmIcons.Share, onExport))).forEach { (label, icon, action) ->
                                 Row(
                                     Modifier.fillMaxWidth().height(48.dp).clickable {

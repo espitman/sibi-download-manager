@@ -153,10 +153,10 @@ class SqliteDownloadRepository(
             }
         }
 
-    internal suspend fun assignPendingFolder(id: String, tree: String, label: String) = mutate(id) { row ->
+    internal suspend fun assignPendingFolder(id: String, tree: String?, label: String, parent: String? = null) = mutate(id) { row ->
         require(row.publication == null && !row.isTorrent && row.state in setOf(
             DownloadState.QUEUED, DownloadState.PAUSED, DownloadState.FAILED)) { "Pause this download first" }
-        row.copy(destinationTreeUri = tree, destinationDisplayLabel = label, destinationParentDocumentUri = null)
+        row.copy(destinationTreeUri = tree, destinationDisplayLabel = label, destinationParentDocumentUri = parent)
     }
 
     internal suspend fun replaceUsbWait(expected: Download, next: Download): Download = mutate(expected.id) {

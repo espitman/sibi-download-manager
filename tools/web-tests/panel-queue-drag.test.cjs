@@ -52,3 +52,17 @@ test('Queue includes running transfers first and only eligible waiting rows',()=
  assert.equal(ids('queue'),'5');
  assert.equal(ids('active'),'');
 });
+
+test('moving a subgroup forwards the source and parent to Android, separate from queue order',async()=>{
+ const x=setup();
+ vm.runInContext('showGroups=()=>{};api=async(path,body)=>{record(path,body);return {ok:true}}',x.c);
+ const groupEvent=id=>({target:{closest:s=>s==='[data-group-drop]'?{dataset:{groupDrop:id}}:null},
+   dataTransfer:{setData(){}},preventDefault(){}});
+ x.listeners.dragstart[0](groupEvent('season'));
+ await x.listeners.drop[0](groupEvent('show'));
+ assert.deepEqual(x.calls,[{path:'groups',body:{command:'reparent',id:'season',parent:'show'}}]);
+ x.listeners.dragstart[0](groupEvent('other'));
+ x.listeners.dragend[0]();
+ await x.listeners.drop[0](groupEvent('show'));
+ assert.equal(x.calls.length,1);
+});

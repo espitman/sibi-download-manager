@@ -66,16 +66,17 @@ function renderDownloads() {
   const tabs=(state.snapshot?.tabs||[]).map(tab=>`<button data-tab="${escapeText(tab.key)}" class="${state.tab===tab.key?'active':''}">${escapeText(tab.label)}<span class="count">${tab.count}</span></button>`).join('');
   const layout=state.snapshot?.tabs?.find(t=>t.key===state.tab);
   const body=rows().map((row,index)=>{
-    const h=layout?.headers?.[row.id], folded=collapsedGroups.has(layout?.owners?.[row.id]);
-    const banner=h?`<tr><td colspan="8"><button data-action="fold-group" data-group="${escapeText(h.id)}">${folded?'▸':'▾'} ${escapeText(h.name)} · ${escapeText(h.summary)} · ${escapeText(h.progress)}</button> <button data-action="groups" data-group="${escapeText(h.id)}">Manage</button></td></tr>`:'';
-    if(folded)return banner;
+    const headers=layout?.headers?.[row.id]||[];
+    const banner=headers.filter(h=>!h.ancestors.some(id=>collapsedGroups.has(id))).map(h=>
+      `<tr><td colspan="8"><button style="margin-inline-start:${h.ancestors.length*16}px" data-action="fold-group" data-group="${escapeText(h.id)}">${collapsedGroups.has(h.id)?'▸':'▾'} ${escapeText(h.name)} · ${escapeText(h.summary)} · ${escapeText(h.progress)}</button> <button data-action="groups" data-group="${escapeText(h.id)}">Manage</button></td></tr>`).join('');
+    if(layout?.owners?.[row.id]?.some(id=>collapsedGroups.has(id)))return banner;
     return banner+`<tr class="${state.selected.has(row.id)?'selected':''}" aria-selected="${state.selected.has(row.id)}" data-row-state="${row.state}" data-seeding="${!!row.seeding}" data-id="${escapeText(row.id)}" draggable="${state.tab==='queue'&&row.readyToStart&&!state.offline}"><td><input type="checkbox" data-select="${escapeText(row.id)}" aria-label="Select ${escapeText(row.name)}" ${state.selected.has(row.id)?'checked':''}></td><td><div class="download-identity">${state.tab==='queue'?`<span class="queue-grip" ${row.readyToStart?'':'style="visibility:hidden"'} title="Drag to reorder" aria-hidden="true">${icon('grip')}</span><span class="queue-position" aria-label="Queue position ${index+1}">${index+1}</span>`:''}<div class="name-cell" data-details="${escapeText(row.id)}" tabindex="0" role="button">${icon(row.torrent?'link':'file')}<span>${escapeText(row.name)}</span></div></div></td><td><span class="download-status ${row.seeding||row.state==='DOWNLOADING'?'green':row.state==='FAILED'?'danger':'muted'}"><span class="status-dot" aria-hidden="true"></span>${escapeText(row.status)}</span>${row.state==='FAILED'&&row.error?`<small class="mobile-download-error">${escapeText(row.error)}</small>`:''}</td><td>${percent(row).toFixed(0)}%<div class="progress"><i style="width:${percent(row)}%"></i></div></td><td>${liveSpeed(row.speed,row.id)}<br><small class="muted">${size(row.downloaded)} / ${size(row.total)}</small></td><td>${liveRemaining(row)}</td><td>${row.torrent?row.peers+' peers':row.connections}</td><td><div class="row-actions"><button data-command="${escapeText(row.command)}" data-id="${escapeText(row.id)}" aria-label="${transferLabel(row)}" ${state.offline||!row.command?'disabled':''}>${icon(pauseAction(row)?'pause':'play')}</button><button data-details="${escapeText(row.id)}" aria-label="Download details">${icon('more')}</button></div></td></tr>`;}).join('');
   const list=body?`<div class="table-wrap downloads-table"><table><colgroup><col class="select-column"><col class="name-column"><col class="status-column"><col class="progress-column"><col class="speed-column"><col class="eta-column"><col class="connections-column"><col class="actions-column"></colgroup><thead><tr><th><input id="select-all" type="checkbox" aria-label="Select all visible downloads"></th><th>Name</th><th>Status</th><th>Progress</th><th>Speed / Size</th><th>ETA</th><th>Connections</th><th>Actions</th></tr></thead><tbody>${body}</tbody></table></div>`:`<div class="panel empty">${icon('download')}<h2>${state.query?'No matching downloads':'No downloads yet'}</h2><p>Add a link or a torrent to start downloading on your phone.</p></div>`;
   const selection=state.snapshot.selection;
   const pauseSelected=selection?.action==='pause';
   const bulkControl=(text,action,glyph,disabled=false,cls='')=>button(text,action,glyph,cls).replace('<button',disabled?'<button disabled':'<button');
   const bulk=state.selected.size?`<div class="bulk download-bulk" role="group" aria-label="Selected downloads"><button class="plain clear-selection" data-action="clear-download-selection" aria-label="Clear selection">${icon('close')}</button><span class="selection">${state.selected.size} selected</span>${bulkControl(pauseSelected?'Pause':'Resume','bulk-toggle',pauseSelected?'pause':'play',!selection?.ids.length)}${button('Priority','bulk-priority','priority')}${bulkControl('Refresh links','bulk-refresh-links','link',!selection?.refresh)}${bulkControl('Move to top','bulk-top','download',!selection?.top)}${button('Remove','bulk-remove','close','danger')}</div>`:'';
-  $('#app').innerHTML=shell('Downloads',`<section class="stats">${stats}</section><nav class="tabs" aria-label="Download filters">${tabs}</nav>${button(state.selected.size?'Group selected':'Groups','groups','folder','plain')}${state.tab==='queue'?button('Queue storage','queue-storage','folder','plain'):''}${list}${bulk}${state.tab==='queue'&&rows().some(row=>row.readyToStart)?`<div class="queue-drop-top" data-queue-drop-top><span>${icon('arrow-up')}Drop here to reorder</span>${button('Move to top','bulk-top',null,'primary').replace('<button',state.selected.size?'<button':'<button disabled')}</div>`:''}`);
+  $('#app').innerHTML=shell('Downloads',`<section class="stats">${stats}</section><nav class="tabs" aria-label="Download filters">${tabs}</nav>${button(state.selected.size?'Group selected':'Groups','groups','layers','plain')}${state.tab==='queue'?button('Queue storage','queue-storage','folder','plain'):''}${list}${bulk}${state.tab==='queue'&&rows().some(row=>row.readyToStart)?`<div class="queue-drop-top" data-queue-drop-top><span>${icon('arrow-up')}Drop here to reorder</span>${button('Move to top','bulk-top',null,'primary').replace('<button',state.selected.size?'<button':'<button disabled')}</div>`:''}`);
   $('#app').querySelectorAll('.download-bulk>button:not(.clear-selection)').forEach(control=>{control.setAttribute('aria-label',control.textContent.trim());control.title=control.textContent.trim();});
   const selectAll=$('#select-all'),visible=rows();
   if(selectAll){const count=visible.filter(row=>state.selected.has(row.id)).length;selectAll.checked=visible.length>0&&count===visible.length;selectAll.indeterminate=count>0&&count<visible.length;}
@@ -833,15 +834,22 @@ async function command(action,ids,confirmed=false) {
 
 function showModal(title,content,footer='',dismissLabel='Cancel') {closeFileMenu();$('#modal').classList.remove('preview-dialog','rename-folder-dialog','phone-folder-dialog','settings-reset-dialog','folder-move-dialog','schedule-dialog','link-refresh-dialog','checksum-dialog');$('#modal').innerHTML=`<header><h2>${title==='Schedule download'?icon('clock'):title==='Individual speed limit'?icon('speed'):title==='Refresh download link'?icon('link'):''}${title}</h2><button class="plain" data-action="close-modal" aria-label="Close dialog">${icon('close')}</button></header><div class="dialog-body">${content}</div><footer>${button(dismissLabel,'close-modal')}${footer}</footer>`;$('#modal').showModal();}
 function groupInput(value='') {
-  return `<label for="group-name">Group name</label><input id="group-name" list="group-options" value="${escapeText(value)}" placeholder="Optional"><datalist id="group-options">${(state.snapshot?.groups||[]).map(g=>`<option value="${escapeText(g.name)}"></option>`).join('')}</datalist>`;
+  return `<label for="group-name">Group name</label><input id="group-name" list="group-options" value="${escapeText(value)}" placeholder="Optional"><datalist id="group-options">${(state.snapshot?.groupPaths||[]).map(path=>`<option value="${escapeText(path)}"></option>`).join('')}</datalist>`;
 }
 function showGroups(id) {
   const groups=state.snapshot?.groups||[], g=groups.find(row=>row.id===id);
   const cmd=(label,action,attrs='')=>`<button data-action="group-command" data-command="${action}" data-group="${escapeText(id||'')}" ${attrs}>${escapeText(label)}</button>`;
-  const content=g?groupInput(g.name)+cmd('Rename','rename')+`<label>Save to<select id="group-folder"><option value="keep">${escapeText(g.folderLabel||'Default')}</option><option value="default">Default</option>${(state.snapshot.groupFolders||[]).map(f=>`<option value="${escapeText(f.id)}">${escapeText(f.name)}</option>`).join('')}</select></label><label>Shared speed limit · MB/s<input id="group-speed" value="${escapeText(g.speedDraft)}" placeholder="Unlimited"></label><label><input type="checkbox" id="group-move">Move completed files</label>`+cmd('Save settings','settings')+cmd('Schedule','schedule')+`<h3>Group queue</h3><label>Simultaneous downloads<input type="number" id="group-parallel" min="1" max="10" value="${g.parallel}"></label><label><input id="group-sequential" type="checkbox" ${g.sequential?'checked':''}>Sequential downloads</label><label>Priority<select id="group-priority">${['Low','Normal','High'].map((name,i)=>`<option value="${i+1}" ${g.priority===i+1?'selected':''}>${name}</option>`).join('')}</select></label>`+cmd('Save queue','queue')+g.actions.map(a=>cmd(a.label+' · '+a.count,'action','data-operation="'+escapeText(a.operation)+'"')).join('')+g.members.map((member,index)=>{
+  const settings=g?.parent?`<label><input id="inheritFolder" type="checkbox" ${g.inheritFolder?'checked':''}>${escapeText(g.folderOptionTitle)}<small>${escapeText(g.folderOptionPath)} · Turn off to choose a different folder.</small></label>`+['Schedule','Speed'].map(key=>
+    `<label><input id="inherit${key}" type="checkbox" ${g['inherit'+key]?'checked':''}>Use parent ${key.toLowerCase()}</label>`).join(''):'';
+  const structure=g?`<h3>${escapeText(g.path)}</h3>`+
+    (g.canCreate?`<label>Subgroup name<input id="child-name"></label>`+cmd('Add subgroup','child'):'')+
+    (g.targets.length?`<label>Move under<select id="group-parent">${g.targets.map(t=>`<option value="${escapeText(t.id)}">${escapeText(t.path)}</option>`).join('')}</select></label>`+cmd('Move group','reparent'):'')+
+    `<p>${escapeText(g.effectiveFolder)} · ${escapeText(g.effectiveSchedule)} · ${escapeText(g.effectiveSpeed)}</p>`+settings+
+    `<label><input id="group-mirror" type="checkbox" ${g.mirror?'checked':''}>Create group folders</label>`:'';
+  const content=g?groupInput(g.name)+cmd('Rename','rename')+structure+`<label>Save to<select id="group-folder"><option value="keep">${escapeText(g.folderLabel||'Default')}</option><option value="default">Default</option>${(state.snapshot.groupFolders||[]).map(f=>`<option value="${escapeText(f.id)}">${escapeText(f.name)}</option>`).join('')}</select></label><label>Shared speed limit · MB/s<input id="group-speed" value="${escapeText(g.speedDraft)}" placeholder="Unlimited"></label><label><input type="checkbox" id="group-move">Move completed files</label>`+cmd('Save settings','settings')+cmd('Schedule','schedule')+`<h3>Group queue</h3><label>Simultaneous downloads<input type="number" id="group-parallel" min="1" max="10" value="${g.parallel}"></label><label><input id="group-sequential" type="checkbox" ${g.sequential?'checked':''}>Sequential downloads</label><label>Priority<select id="group-priority">${['Low','Normal','High'].map((name,i)=>`<option value="${i+1}" ${g.priority===i+1?'selected':''}>${name}</option>`).join('')}</select></label>`+cmd('Save queue','queue')+g.actions.map(a=>cmd(a.label+' · '+a.count,'action','data-operation="'+escapeText(a.operation)+'"')).join('')+g.members.map((member,index)=>{
     const attrs=`data-member="${escapeText(member)}"`;
     return `<p>${index+1}. ${escapeText(state.snapshot.downloads.find(row=>row.id===member)?.name||'')}</p>${cmd('↑','move',attrs+' data-direction="-1"')}${cmd('↓','move',attrs+' data-direction="1"')}${cmd('Remove','remove',attrs)}`;
-  }).join(''):groupInput()+groups.map(row=>`<p><button data-action="groups" data-group="${escapeText(row.id)}">${escapeText(row.name)}</button></p>`).join('');
+  }).join(''):groupInput()+'<p data-group-drop="">Top level</p>'+groups.map(row=>`<p draggable="true" data-group-drop="${escapeText(row.id)}" style="padding-inline-start:${(row.depth-1)*16}px"><button data-action="groups" data-group="${escapeText(row.id)}">${escapeText(row.name)}</button></p>`).join('');
   showModal('Download groups',content,g?cmd('Delete group · Keep files','delete'):cmd(state.selected.size?'Add to group':'Create group','assign'));
 }
 async function act(action,control=null) {
@@ -854,12 +862,14 @@ async function act(action,control=null) {
   if(action==='group-command'){
     const {command,group:id,member,direction,operation}=control.dataset;
     if(command==='schedule')return showSchedule(state.snapshot.groups.find(g=>g.id===id),id);
-    const options=command==='queue'?{parallel:Number($('#group-parallel').value),sequential:$('#group-sequential').checked,priority:Number($('#group-priority').value)}:command==='settings'?{folder:$('#group-folder').value,speed:$('#group-speed').value,moveCompleted:$('#group-move').checked}:{};
-    const result=await api('groups',{command,id,operation,member,...options,direction:Number(direction),name:$('#group-name').value,ids:[...state.selected]});
+    const options=command==='queue'?{parallel:Number($('#group-parallel').value),sequential:$('#group-sequential').checked,priority:Number($('#group-priority').value)}:command==='reparent'?{parent:$('#group-parent').value}:command==='settings'?{
+      inheritFolder:$('#inheritFolder')?.checked,inheritSpeed:$('#inheritSpeed')?.checked,inheritSchedule:$('#inheritSchedule')?.checked,
+      mirror:$('#group-mirror').checked,folder:$('#group-folder').value,speed:$('#group-speed').value,moveCompleted:$('#group-move').checked}:{};
+    const result=await api('groups',{command,id,operation,member,...options,direction:Number(direction),name:command==='child'?$('#child-name').value:$('#group-name').value,ids:[...state.selected]});
     $('#modal').close();await refresh();
     if(operation==='REFRESH'&&result.ids.length){state.selected=new Set(result.ids);return showBulkLinkRefresh();}
     if(result.message)return showModal('Group results','<pre>'+escapeText(result.message)+'</pre>');
-    return showGroups(command==='delete'?null:id);
+    return showGroups(command==='delete'?null:(result.created||id));
   }
   if(action==='queue-storage'){
     if(state.offline)return toast('Reconnect to check storage');
@@ -1266,7 +1276,18 @@ function clearQueueDrag() {
   dragId=null;
   document.querySelectorAll('.queue-dragging,.queue-drop-target,.queue-drop-top.active').forEach(node=>node.classList.remove('queue-dragging','queue-drop-target','active'));
 }
+let draggedGroup=null;
+document.addEventListener('change',event=>{
+  const key={'group-folder':'inheritFolder','group-speed':'inheritSpeed'}[event.target.id];
+  if(key && $('#'+key))$('#'+key).checked=false;
+});
 document.addEventListener('dragstart',event=>{
+  const source=event.target.closest('[data-group-drop]');
+  if(source && !state.offline){
+    draggedGroup=source.dataset.groupDrop;
+    event.dataTransfer.setData('text/plain',draggedGroup);
+    return;
+  }
   const row=event.target.closest('.downloads-table tr[data-id]');
   if(!row||event.target.closest('button,input')||state.offline||state.tab!=='queue'){event.preventDefault();return;}
   dragId=row.dataset.id;
@@ -1275,6 +1296,7 @@ document.addEventListener('dragstart',event=>{
   row.classList.add('queue-dragging');
 });
 document.addEventListener('dragover',event=>{
+  if(draggedGroup && event.target.closest('[data-group-drop]')){event.preventDefault();return;}
   const ids=queueDragIds(),row=event.target.closest('.downloads-table tr[data-id]'),top=event.target.closest('[data-queue-drop-top]');
   if(!ids.length||(!top&&(!row||ids.includes(row.dataset.id)||!rows().some(item=>item.id===row.dataset.id&&item.readyToStart))))return;
   event.preventDefault();event.dataTransfer.dropEffect='move';
@@ -1282,6 +1304,17 @@ document.addEventListener('dragover',event=>{
   (top||row).classList.add(top?'active':'queue-drop-target');
 });
 document.addEventListener('drop',async event=>{
+  const groupTarget=event.target.closest('[data-group-drop]');
+  if(draggedGroup && groupTarget){
+    event.preventDefault();
+    const id=draggedGroup;draggedGroup=null;
+    try{
+      const result=await api('groups',{command:'reparent',id,parent:groupTarget.dataset.groupDrop});
+      await refresh();showGroups();
+      if(result.message)toast(result.message);
+    }catch(error){toast(error.message);}
+    return;
+  }
   const ids=queueDragIds(),top=event.target.closest('[data-queue-drop-top]');
   const target=top?rows().find(row=>!ids.includes(row.id)&&row.readyToStart)?.id:event.target.closest('.downloads-table tr[data-id]')?.dataset.id;
   if(!ids.length||!target||ids.includes(target)||!rows().some(row=>row.id===target&&row.readyToStart)){clearQueueDrag();return;}
@@ -1289,7 +1322,7 @@ document.addEventListener('drop',async event=>{
   try{await api('queue/reorder',{ids,target,after:false});await refresh();}catch(error){toast(error.message);}
   render();
 });
-document.addEventListener('dragend',()=>{if(dragId){clearQueueDrag();render();}});
+document.addEventListener('dragend',()=>{draggedGroup=null;if(dragId){clearQueueDrag();render();}});
 let checkingApproval=false;
 async function pollApproval() {
   if(checkingApproval||!state.approval)return;

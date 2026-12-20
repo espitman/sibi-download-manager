@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg"><defs>
 <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+<symbol id="layers" viewBox="0 0 24 24"><path d="M12 3L22 8L12 13L2 8ZM2 12L12 17L22 12M2 16L12 21L22 16"/></symbol>
 <symbol id="folder" viewBox="0 0 24 24"><path d="M3 5h7l2 3h9v12H3z"/></symbol>
 <symbol id="rename" viewBox="0 0 24 24"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z"/></symbol>
 <symbol id="move" viewBox="0 0 24 24"><path d="M3 5h7l2 3h9v12H3zM8 14h9m-3-3 3 3-3 3"/></symbol>

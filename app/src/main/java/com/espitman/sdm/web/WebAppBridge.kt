@@ -641,12 +641,15 @@ class WebAppBridge(context: Context) {
             .put("completed", selection.completed).put("incomplete", selection.incomplete)
         val running = (0 until downloads.length()).map { downloads.getJSONObject(it) }.filter { it.getString("id") in active }
         val stats = downloadStatusCardValues(records, 0, running.sumOf { it.getLong("speed") }, settings.connections)
+        val tree = com.espitman.sdm.data.GroupTree(com.espitman.sdm.data.DownloadGroups.get(context).groups.value)
+        val byDownloadId = records.associateBy { it.id }
+        val defaultLocation = AppRepositories.saveLocation(context).current().displayLabel
         val panelTabs = JSONArray(DownloadCategory.entries.map { category ->
-            val layout = groupLayout(tabs.ids.getValue(category), com.espitman.sdm.data.DownloadGroups.get(context).groups.value, records)
-            JSONObject().put("headers", JSONObject(layout.headers.mapValues { (_, h) ->
-                JSONObject().put("id", h.id).put("name", h.name).put("summary", h.summary)
+            val layout = groupLayout(tabs.ids.getValue(category), tree.rows, records)
+            JSONObject().put("headers", JSONObject(layout.banners.mapValues { (_, headers) -> JSONArray(headers.map { h ->
+                JSONObject().put("id", h.id).put("name", h.name).put("summary", h.summary).put("ancestors", JSONArray(h.ancestors))
                     .put("progress", h.progress?.let { "$it%" } ?: "—")
-            })).put("owners", JSONObject(layout.owners)).put("key", category.label.lowercase()).put("label", category.label)
+            }) })).put("owners", JSONObject(layout.owners.mapValues { JSONArray(it.value) })).put("key", category.label.lowercase()).put("label", category.label)
                 .put("count", tabs.counts.getValue(category)).put("ids", JSONArray(layout.ids))
         })
         return JSONObject().put("version", 1).put("appVersion", context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.1.0").put("time", now).put("device", android.os.Build.MODEL)
@@ -657,13 +660,25 @@ class WebAppBridge(context: Context) {
             .put("stats", JSONObject().put("active", stats.activeCount).put("remaining", stats.remaining)
                 .put("speedLabel", stats.speedValue + " " + stats.speedUnit)
                 .put("connections", stats.connections))
-            .put("saveLocation", AppRepositories.saveLocation(context).current().displayLabel)
+            .put("saveLocation", defaultLocation)
             .put("groupFolders", JSONArray(com.espitman.sdm.data.savedGroupFolders(context).map {
                 JSONObject().put("id", it.first).put("name", it.third)
             }))
-            .put("groups", JSONArray(com.espitman.sdm.data.DownloadGroups.get(context).groups.value.map { group ->
-                val members = group.members.mapNotNull(records.associateBy { it.id }::get)
-                group.copy(members = members.map { it.id }).json()
+            .put("groupPaths", JSONArray(tree.recent().map(tree::path)))
+            .put("groups", JSONArray(tree.ordered().map { group ->
+                val members = tree.members(group).mapNotNull(byDownloadId::get)
+                val effective = tree.resolved(group)
+                val option = group.parent?.let { tree.folderOption(group, defaultLocation) }
+                group.copy(members = group.members.filter(byDownloadId::containsKey)).json()
+                    .put("path", tree.path(group)).put("depth", tree.chain(group).size)
+                    .put("canCreate", tree.chain(group).size < com.espitman.sdm.data.GROUP_DEPTH)
+                    .put("targets", JSONArray((listOf(null) + tree.rows).filter { tree.canMove(group, it) }.map {
+                        JSONObject().put("id", it?.id.orEmpty()).put("path", it?.let(tree::path) ?: "Top level")
+                    }))
+                    .put("folderOptionTitle", option?.first).put("folderOptionPath", option?.second)
+                    .put("effectiveFolder", effective.folderLabel.ifBlank { "Default" })
+                    .put("effectiveSpeed", com.espitman.sdm.data.speedDraft(effective.speed).ifBlank { "Unlimited" })
+                    .put("effectiveSchedule", scheduleSummary(effective.schedule))
                     .put("speedDraft", com.espitman.sdm.data.speedDraft(group.speed))
                     .put("actions", JSONArray(GroupAction.entries.map { action ->
                         JSONObject().put("operation", action.name).put("label", action.label)
