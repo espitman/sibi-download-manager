@@ -76,6 +76,12 @@ internal suspend fun publishReceivedFile(
         step = persist(step.copy(phase = PublicationPhase.VERIFYING))
         if (!alreadySaved && !saf.verifyDocument(requireNotNull(step.document), local, false))
             throw IOException("Saved file could not be verified")
+        if (saf.isStaged(record, requireNotNull(step.displayName))) {
+            val published = saf.publishStaged(record, requireNotNull(step.document))
+            step = persist(step.copy(document = published.documentUri, displayName = published.displayName))
+            if (!saf.verifyDocument(published.documentUri, local, false))
+                throw IOException("Published file could not be verified")
+        }
     }
     // Destination, state and checkpoint are changed in one database transaction.
     store.completePublication(record.id, step, clock.currentTimeMillis())

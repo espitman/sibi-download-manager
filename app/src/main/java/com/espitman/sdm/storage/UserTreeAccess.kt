@@ -32,6 +32,9 @@ interface UserTreeAccess {
     }
     fun writeFrom(documentUri: String, source: File)
     fun writeWithProgress(documentUri: String, source: File, report: (Int) -> Unit) = writeFrom(documentUri, source)
+    fun supportsStaging(tree: String): Boolean = false
+    fun publishStaged(uri: String, name: String): CreatedTreeDocument =
+        throw java.io.IOException("Document rename unavailable")
     fun resumeCopy(uri: String, source: File, report: (Int) -> Unit): Boolean = false
     fun verifyDocument(documentUri: String, source: File, interrupted: Boolean): Boolean = false
     fun deleteDocument(documentUri: String): Boolean

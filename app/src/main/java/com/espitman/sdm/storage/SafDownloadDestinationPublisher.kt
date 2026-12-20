@@ -137,8 +137,22 @@ class SafDownloadDestinationPublisher(
         val tree = requireNotNull(download.destinationTreeUri)
         val inspection = trees.inspectDirectory(tree, download.destinationParentDocumentUri)
         if (inspection.state != UserTreeState.Writable) throw IOException("Selected destination is unavailable")
+        val stage = trees.supportsStaging(tree)
+        val name = if (stage) "sdm-${java.util.UUID.randomUUID()}.part"
+            else uniqueTreeName(download.fileName, inspection.childDisplayNames)
         return trees.createFileInDirectory(tree, download.destinationParentDocumentUri,
-            download.mimeType ?: "application/octet-stream", uniqueTreeName(download.fileName, inspection.childDisplayNames))
+            if (stage) "application/octet-stream" else download.mimeType ?: "application/octet-stream", name)
+    }
+
+    internal fun isStaged(record: Download, name: String) =
+        trees.supportsStaging(requireNotNull(record.destinationTreeUri)) &&
+            name.matches(Regex("sdm-[a-f0-9-]{36}[.]part"))
+
+    internal fun publishStaged(record: Download, uri: String): CreatedTreeDocument {
+        val tree = requireNotNull(record.destinationTreeUri)
+        val directory = trees.inspectDirectory(tree, record.destinationParentDocumentUri)
+        if (directory.state != UserTreeState.Writable) throw IOException("Destination unavailable")
+        return trees.publishStaged(uri, uniqueTreeName(record.fileName, directory.childDisplayNames))
     }
 
     internal fun copyDocument(id: String, uri: String, local: File) =

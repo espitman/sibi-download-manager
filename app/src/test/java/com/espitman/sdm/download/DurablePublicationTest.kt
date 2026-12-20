@@ -24,8 +24,12 @@ class DurablePublicationTest {
         createdAtEpochMillis = 1, totalBytes = 4, downloadedBytes = 4, state = DownloadState.DOWNLOADING)
     private val fake = FakeUserTreeAccess().apply { inspections[tree] = UserTreeInspection(UserTreeState.Writable, "USB") }
     private var bytes = byteArrayOf()
+    private var staging = false
+    private var closeFailure = false
     private var seekable = false
     private val trees = object : UserTreeAccess by fake {
+        override fun supportsStaging(tree: String) = staging
+        override fun publishStaged(uri: String, name: String) = CreatedTreeDocument("content://published/$name", name)
         override fun resumeCopy(uri: String, source: File, report: (Int) -> Unit): Boolean {
             if (!seekable) return false
             source.inputStream().use {
@@ -41,6 +45,7 @@ class DurablePublicationTest {
             }
             bytes = source.readBytes()
             report(100)
+            if (closeFailure) throw IOException("Close failed")
         }
         override fun verifyDocument(documentUri: String, source: File, interrupted: Boolean) =
             bytes.contentEquals(source.readBytes())
@@ -150,6 +155,35 @@ class DurablePublicationTest {
         assertTrue(fake.created.isEmpty())
         assertFalse(prefixMatches("data".byteInputStream(), "dx".byteInputStream(), 2))
         assertFalse(prefixMatches("data".byteInputStream(), "d".byteInputStream(), 2))
+    }
+
+    @Test fun closeFailureCannotPublishAndRetryUsesNonConflictingName() = runBlocking {
+        staging = true
+        closeFailure = true
+        fake.inspections[tree] = UserTreeInspection(UserTreeState.Writable, "USB", setOf(target.name))
+        part.writeText("data")
+        val failed = resume(record.copy(publication = Publication(PublicationPhase.RECEIVED,4,false,null)))
+        assertEquals(DownloadState.FAILED, failed.state)
+        assertTrue(failed.publication!!.displayName!!.endsWith(".part"))
+        assertTrue(part.exists())
+        closeFailure = false
+        val done = resume(failed)
+        assertEquals(DownloadState.COMPLETED, done.state)
+        assertNotEquals(target.name, done.fileName)
+        assertTrue(done.destinationPath!!.startsWith("content://published/"))
+        assertTrue(fake.deleted.isEmpty())
+    }
+
+    @Test fun providerWithoutRenameCommitsOnlyAfterVerification() = runBlocking {
+        part.writeText("data")
+        val store = Store(record, PublicationPhase.VERIFYING)
+        try { publishReceivedFile(record, store, part, publisher, Clock.SystemClock); fail() } catch (_: IOException) {}
+        val pending = store.get(record.id)!!
+        assertNotEquals(DownloadState.COMPLETED, pending.state)
+        assertEquals(target.name, pending.publication!!.displayName)
+        assertTrue(part.exists())
+        assertEquals(DownloadState.COMPLETED, resume(pending).state)
+        assertEquals(1, fake.created.size)
     }
 
     @Test fun missingSourceNeverFallsThroughToHttp() = runBlocking {

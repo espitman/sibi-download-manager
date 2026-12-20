@@ -90,6 +90,15 @@ class DocumentsContractTreeAccess(
         }
     }
 
+    override fun supportsStaging(tree: String) =
+        ExternalStorageVolume.isExternalStorageAuthority(android.net.Uri.parse(tree).authority)
+
+    override fun publishStaged(uri: String, name: String): CreatedTreeDocument {
+        val renamed = DocumentsContract.renameDocument(contentResolver, android.net.Uri.parse(uri), name)
+            ?: throw IOException("Could not publish verified file")
+        return CreatedTreeDocument(renamed.toString(), queryDisplayName(renamed) ?: name)
+    }
+
     override fun resumeCopy(uri: String, source: File, report: (Int) -> Unit) =
         resumeDocument(contentResolver, uri, source, report)
 
