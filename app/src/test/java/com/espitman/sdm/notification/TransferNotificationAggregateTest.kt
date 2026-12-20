@@ -133,6 +133,22 @@ class TransferNotificationAggregateTest {
         assertEquals(null, snapshot.copy(remainingBytes = 0).etaSeconds)
     }
 
+    @Test
+    fun repeatedTicksAndProgressBurstsDoNotRepostButActionsAndAlertsAreImmediate() {
+        val updates = TransferNotificationUpdates()
+        val live = record("active", DownloadState.DOWNLOADING, 20, 100)
+        fun snapshot(bytes: Long) = TransferNotificationAggregate.from(listOf(live.copy(downloadedBytes = bytes)))
+        assertTrue(updates.shouldPost(snapshot(20), 0))
+        assertFalse(updates.shouldPost(snapshot(21), 100))
+        assertTrue(updates.shouldPost(snapshot(25), 1000))
+        assertFalse(updates.shouldPost(snapshot(25), 2000))
+        assertTrue(updates.shouldPost(snapshot(25), 2001, force = true))
+        val paused = TransferNotificationAggregate.from(listOf(live.copy(state = DownloadState.PAUSED)))
+        assertTrue(updates.shouldPost(paused, 2020))
+        assertTrue(updates.shouldPost(snapshot(26), 2040))
+        assertTrue(updates.shouldPost(snapshot(100), 2060))
+    }
+
     private fun record(id: String, state: DownloadState, downloaded: Long, total: Long?) = Download(
         id = id,
         url = "https://example.com/$id",

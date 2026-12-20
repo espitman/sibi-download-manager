@@ -29,6 +29,7 @@ class TransferNotificationCoordinator(context: Context) {
     private val completionAlerts = CompletionAlertTracker()
     private val stallAlerts = StallAlertTracker()
     private val stalledIds = linkedSetOf<String>()
+    private val updates = TransferNotificationUpdates()
     private var latestAggregate: TransferNotificationAggregate? = null
     private val speedTracker = RecentTransferSpeedTracker()
     private var completedSinceStart = 0
@@ -220,6 +221,7 @@ class TransferNotificationCoordinator(context: Context) {
         return try {
             ensureChannel()
             synchronized(notificationGuard) {
+                if (serviceAlive) return true
                 ServiceCompat.startForeground(
                     service,
                     TransferNotificationChannelSpec.ONGOING_NOTIFICATION_ID,
@@ -237,50 +239,22 @@ class TransferNotificationCoordinator(context: Context) {
         }
     }
 
-    fun updateActiveTransfers(
-        downloads: List<Download>,
-        settings: SdmSettings,
-        nowElapsedMs: Long,
-    ) {
+    fun updateActiveTransfers(downloads: List<Download>, settings: SdmSettings, nowElapsedMs: Long) {
         val manager = appContext.getSystemService(NotificationManager::class.java) ?: return
         synchronized(notificationGuard) {
             if (serviceTornDown) return
             try {
                 cancelLegacyNotifications(manager, downloads)
-                val alertChange = observeAlertPlans(downloads, settings, nowElapsedMs)
-                if (alertChange.shouldAlert) ensureAlertChannel(manager)
+                val change = observeAlertPlans(downloads, settings, nowElapsedMs)
+                val aggregate = currentAggregate(downloads, nowElapsedMs)
+                val expired = controlFeedback?.second?.let { nowElapsedMs >= it } == true
+                if (expired) controlFeedback = null
+                if (!updates.shouldPost(aggregate, nowElapsedMs, force = change.changed || expired)) return
+                if (change.shouldAlert) ensureAlertChannel(manager)
                 manager.notify(
                     TransferNotificationChannelSpec.ONGOING_NOTIFICATION_ID,
-                    aggregateNotification(
-                        currentAggregate(downloads, nowElapsedMs),
-                        foreground = serviceAlive,
-                        alert = alertChange.shouldAlert,
-                    ),
+                    aggregateNotification(aggregate, foreground = serviceAlive, alert = change.shouldAlert),
                 )
-            } catch (_: SecurityException) {
-            }
-        }
-    }
-
-    fun updateAlerts(downloads: List<Download>, settings: SdmSettings, nowElapsedMs: Long) {
-        val manager = appContext.getSystemService(NotificationManager::class.java) ?: return
-        synchronized(notificationGuard) {
-            if (serviceTornDown) return
-            try {
-                cancelLegacyNotifications(manager, downloads)
-                val alertChange = observeAlertPlans(downloads, settings, nowElapsedMs)
-                val aggregate = currentAggregate(downloads, nowElapsedMs)
-                if (alertChange.changed || aggregate.pendingCount > 0) {
-                    if (alertChange.shouldAlert) ensureAlertChannel(manager)
-                    manager.notify(
-                        TransferNotificationChannelSpec.ONGOING_NOTIFICATION_ID,
-                        aggregateNotification(
-                            aggregate,
-                            foreground = serviceAlive,
-                            alert = alertChange.shouldAlert,
-                        ),
-                    )
-                }
             } catch (_: SecurityException) {
             }
         }
@@ -384,9 +358,8 @@ class TransferNotificationCoordinator(context: Context) {
     private fun bindActions(view: RemoteViews, actions: List<Pair<String, PendingIntent>>) {
         val ids = intArrayOf(R.id.transfer_action_0, R.id.transfer_action_1, R.id.transfer_action_2)
         view.setViewVisibility(R.id.transfer_actions, if (actions.isEmpty()) View.GONE else View.VISIBLE)
-        // A pair uses the two edge slots. A lone action uses the center slot.
+        // Use the leading slot for a single action and both edges for a pair.
         val slots = when (actions.size) {
-            1 -> listOf(null, actions.first(), null)
             2 -> listOf(actions.first(), null, actions.last())
             else -> actions
         }

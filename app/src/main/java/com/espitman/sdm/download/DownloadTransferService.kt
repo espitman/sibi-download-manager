@@ -278,7 +278,7 @@ class DownloadTransferService : Service() {
         serviceScope.launch {
             while (true) {
                 delay(ALERT_TICK_INTERVAL_MS)
-                notifications.updateAlerts(
+                notifications.updateActiveTransfers(
                     downloads = AppRepositories.downloads(applicationContext).downloads.value,
                     settings = SettingsRepository.get(applicationContext).settings.value,
                     nowElapsedMs = SystemClock.elapsedRealtime(),
