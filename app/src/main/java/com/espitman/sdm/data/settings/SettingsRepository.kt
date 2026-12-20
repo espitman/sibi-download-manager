@@ -6,6 +6,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+data class BatteryRules(
+    val chargingOnly: Boolean = false,
+    val pauseLow: Boolean = false,
+    val threshold: Int = 20,
+    val resume: Boolean = true,
+) {
+    init { require(threshold in 1..95) }
+}
+
 /** Persisted preferences shared by Settings, quick preferences, and the transfer engine. */
 data class SdmSettings(
     val retryCount: Int = 2,
@@ -26,6 +35,7 @@ data class SdmSettings(
     val dailyResumeMinute: Int = 60,
     val dailyPauseMinute: Int = 420,
     val verifyCopies: Boolean = false,
+    val battery: BatteryRules = BatteryRules(),
 )
 
 internal fun SdmSettings.validate() {
@@ -64,6 +74,10 @@ class SettingsRepository internal constructor(private val preferences: SharedPre
             .putBoolean("verify_copies", value.verifyCopies)
             .putBoolean("auto_resume", value.autoResume)
             .putBoolean("wifi_only", value.wifiOnly)
+            .putBoolean("battery_charging_only", value.battery.chargingOnly)
+            .putBoolean("battery_pause_low", value.battery.pauseLow)
+            .putInt("battery_threshold", value.battery.threshold)
+            .putBoolean("battery_resume", value.battery.resume)
             .putBoolean("download_complete", value.downloadComplete)
             .putBoolean("speed_alerts", value.speedAlerts)
             .putString("theme", value.theme)
@@ -91,6 +105,12 @@ class SettingsRepository internal constructor(private val preferences: SharedPre
         verifyCopies = preferences.getBoolean("verify_copies", false),
         autoResume = preferences.getBoolean("auto_resume", true),
         wifiOnly = preferences.getBoolean("wifi_only", true),
+        battery = BatteryRules(
+            preferences.getBoolean("battery_charging_only", false),
+            preferences.getBoolean("battery_pause_low", false),
+            preferences.getInt("battery_threshold", 20).coerceIn(1, 95),
+            preferences.getBoolean("battery_resume", true),
+        ),
         downloadComplete = preferences.getBoolean("download_complete", true),
         speedAlerts = preferences.getBoolean("speed_alerts", false),
         theme = preferences.getString("theme", "dark") ?: "dark",

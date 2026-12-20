@@ -54,8 +54,7 @@ data class Download(
     val destinationDisplayLabel: String? = null,
     /**
      * Why a PAUSED record was paused. `null` is a manual or legacy pause.
-     * Only [DownloadPauseCause.NETWORK_POLICY] is auto-requeued when transfers
-     * become allowed again.
+     * Each automatic policy may release only its own pauses.
      */
     val pauseCause: DownloadPauseCause? = null,
     /** Optional user-selected time window; null means the download can run at any time. */

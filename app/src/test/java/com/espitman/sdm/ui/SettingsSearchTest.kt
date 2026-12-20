@@ -48,7 +48,7 @@ class SettingsSearchTest {
     @Test
     fun groupTitlesAndUsefulSynonymsMatchWithoutDuplicatingRows() {
         assertEquals(
-            listOf(SettingsSearchRow.Connections, SettingsSearchRow.Simultaneous, SettingsSearchRow.AutoResume, SettingsSearchRow.AutomaticRetry, SettingsSearchRow.DailySchedule, SettingsSearchRow.Sites),
+            listOf(SettingsSearchRow.Connections, SettingsSearchRow.Simultaneous, SettingsSearchRow.AutoResume, SettingsSearchRow.AutomaticRetry, SettingsSearchRow.DailySchedule, SettingsSearchRow.Sites, SettingsSearchRow.Battery),
             filterSettingsRows(catalog, "DOWNLOAD BEHAVIOR"),
         )
         assertEquals(

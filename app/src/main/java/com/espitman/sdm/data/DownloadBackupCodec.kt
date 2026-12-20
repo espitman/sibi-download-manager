@@ -32,6 +32,8 @@ object DownloadBackupCodec {
         settings?.let { s -> root.put("settings", JSONObject()
             .put("retryCount",s.retryCount).put("retryDelaySeconds",s.retryDelaySeconds)
             .put("connections",s.connections).put("simultaneous",s.simultaneous).put("autoResume",s.autoResume).put("verifyCopies",s.verifyCopies)
+            .put("chargingOnly",s.battery.chargingOnly).put("pauseLow",s.battery.pauseLow)
+            .put("batteryThreshold",s.battery.threshold).put("batteryResume",s.battery.resume)
             .put("wifiOnly",s.wifiOnly).put("downloadComplete",s.downloadComplete).put("speedAlerts",s.speedAlerts)
             .put("theme",s.theme).put("unlimitedSpeed",s.unlimitedSpeed).put("speedLimitMbps",s.speedLimitMbps)
             .put("speedLimitWifiOnly",s.speedLimitWifiOnly).put("dailyBulkScheduleEnabled",s.dailyBulkScheduleEnabled)
@@ -82,6 +84,10 @@ object DownloadBackupCodec {
         val settings = if (root.has("settings")) root.getJSONObject("settings").let { s ->
             SdmSettings(retryCount=if(s.has("retryCount")) s.strictInt("retryCount") else 2,
                 retryDelaySeconds=AutomaticRetrySettings.normalizeDelay(if(s.has("retryDelaySeconds")) s.strictInt("retryDelaySeconds").also { require(it in 1..300) } else 2),
+                battery=com.espitman.sdm.data.settings.BatteryRules(
+                    s.optBoolean("chargingOnly",false),s.optBoolean("pauseLow",false),
+                    if (s.has("batteryThreshold")) s.strictInt("batteryThreshold") else 20,
+                    s.optBoolean("batteryResume",true)),
                 connections=s.strictInt("connections"), simultaneous=s.strictInt("simultaneous"),
                 verifyCopies=s.optBoolean("verifyCopies",false),autoResume=s.getBoolean("autoResume"),wifiOnly=s.getBoolean("wifiOnly"),downloadComplete=s.getBoolean("downloadComplete"),
                 speedAlerts=s.getBoolean("speedAlerts"),theme=s.getString("theme"),unlimitedSpeed=s.getBoolean("unlimitedSpeed"),

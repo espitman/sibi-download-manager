@@ -6,6 +6,10 @@ object PauseQueuedMutation {
         nowEpochMillis: Long,
         pauseCause: DownloadPauseCause? = null,
     ): Download? {
+        // An explicit Pause all supersedes a temporary battery hold.
+        if (pauseCause == null && current.pauseCause == DownloadPauseCause.BATTERY) {
+            return current.copy(pauseCause = null, updatedAtEpochMillis = maxOf(nowEpochMillis, current.updatedAtEpochMillis))
+        }
         if (current.state != DownloadState.QUEUED) return null
         return DownloadStateMachine.transition(
             current,

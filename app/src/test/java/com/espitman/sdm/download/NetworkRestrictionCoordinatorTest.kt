@@ -1,6 +1,7 @@
 package com.espitman.sdm.download
 
 import com.espitman.sdm.data.DownloadRepository
+import com.espitman.sdm.data.settings.BatteryRules
 import com.espitman.sdm.data.settings.SdmSettings
 import com.espitman.sdm.domain.Download
 import com.espitman.sdm.domain.DownloadPauseCause
@@ -502,6 +503,67 @@ class NetworkRestrictionCoordinatorTest {
         assertEquals(11L, repo.get("live")!!.downloadedBytes)
         assertNull(repo.get("waiting")!!.error)
         assertNull(repo.get("live")!!.error)
+    }
+
+    @Test fun batteryThresholdAndChargingLatch() {
+        val rules = BatteryRules(pauseLow = true)
+        var low = false
+        fun blocked(percent: Int, plugged: Boolean = false): Boolean {
+            val state = rules.evaluate(BatterySample(percent, plugged), low)
+            low = state.low
+            return state.blocked
+        }
+        assertFalse(blocked(25))
+        assertTrue(blocked(20))
+        assertFalse(blocked(20, true))
+        assertTrue(blocked(22))
+        assertTrue(blocked(24))
+        assertFalse(blocked(25))
+        assertFalse(blocked(24))
+        assertFalse(BatteryRules().evaluate(BatterySample(1, false), false).blocked)
+        assertTrue(BatteryRules(chargingOnly = true).evaluate(BatterySample(90, false), false).blocked)
+        assertFalse(BatteryRules(chargingOnly = true).evaluate(BatterySample(1, true), false).blocked)
+    }
+
+    @Test fun batteryResumeRespectsNetworkScheduleOffsetsAndManualPause() = runBlocking {
+        val repo = FakeRepo(listOf(queued("next", 42), paused("manual"),
+            paused("schedule").copy(pauseCause = DownloadPauseCause.SCHEDULE),
+            active("active", DownloadState.DOWNLOADING, 33)))
+        val starter = RecordingStarter()
+        val allowance = MutableTransferAllowance(false)
+        val scheduler = DownloadQueueScheduler(repo, { 4 }, starter, transferAllowance = allowance)
+        var blocked = true
+        var resume = true
+        var network = ValidatedTransport.NONE
+        val stops = mutableListOf<String>()
+        val policy = NetworkRestrictionCoordinator(repo, { true }, { ValidatedConnectivity(network) },
+            allowance, scheduler, { error("unexpected network pause") }, batteryBlocked = { blocked },
+            batteryResume = { resume }, pauseForBattery = { stops.add(it) })
+        policy.apply()
+        assertEquals(listOf("active"), stops)
+        assertEquals(DownloadPauseCause.BATTERY, repo.get("next")!!.pauseCause)
+        repo.pauseAtExactOffset("active", 33, 9000, DownloadPauseCause.BATTERY)
+        blocked = false
+        network = ValidatedTransport.CELLULAR
+        policy.apply()
+        assertTrue(starter.startedIds().isEmpty())
+        network = ValidatedTransport.WIFI
+        resume = false
+        policy.apply()
+        assertTrue(starter.startedIds().isEmpty())
+        resume = true
+        policy.apply()
+        assertEquals(setOf("next", "active"), starter.startedIds().toSet())
+        assertEquals(42L, repo.get("next")!!.downloadedBytes)
+        assertEquals(DownloadState.PAUSED, repo.get("manual")!!.state)
+        assertEquals(DownloadPauseCause.SCHEDULE, repo.get("schedule")!!.pauseCause)
+    }
+
+    @Test fun manualPauseAllSupersedesBatteryHold() = runBlocking {
+        val repo = FakeRepo(listOf(paused("held").copy(pauseCause = DownloadPauseCause.BATTERY)))
+        repo.pauseQueuedPreservingOffsets(8000)
+        assertTrue(repo.requeueBatteryPaused(9000).isEmpty())
+        assertNull(repo.get("held")!!.pauseCause)
     }
 
     private fun coordinator(

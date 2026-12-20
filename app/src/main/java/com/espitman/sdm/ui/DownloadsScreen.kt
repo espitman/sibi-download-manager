@@ -398,7 +398,12 @@ internal fun InteractiveDownloadsScreen(
         }
     }
     fun allowedNetworkOrNotice(): Boolean {
-        if (AppRepositories.networkRestriction(context).allowsTransfers()) return true
+        val restriction = AppRepositories.networkRestriction(context)
+        if (restriction.batteryBlocked()) {
+            onToast("Waiting for battery or charger")
+            return false
+        }
+        if (restriction.allowsTransfers()) return true
         networkNoticeOpen = true
         return false
     }

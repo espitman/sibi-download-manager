@@ -105,7 +105,7 @@ class DownloadTransferService : Service() {
                     val snapshot = AppRepositories.downloads(applicationContext).schedulingSnapshot()
                     when (command) {
                         is PauseAllCommand -> {
-                            if (snapshot.none { it.state in setOf(DownloadState.CONNECTING, DownloadState.DOWNLOADING, DownloadState.QUEUED) || SettingsRepository.get(applicationContext).settings.value.automaticRetry().dueAt(it) != null }) {
+                            if (snapshot.none { it.pauseCause == DownloadPauseCause.BATTERY || it.state in setOf(DownloadState.CONNECTING, DownloadState.DOWNLOADING, DownloadState.QUEUED) || SettingsRepository.get(applicationContext).settings.value.automaticRetry().dueAt(it) != null }) {
                                 notifications.showControlFeedback("Nothing active to pause", snapshot)
                             } else {
                                 notifications.showControlFeedback("Pausing all downloads…", snapshot)
@@ -118,6 +118,8 @@ class DownloadTransferService : Service() {
                             when {
                                 snapshot.none { it.state == DownloadState.PAUSED } ->
                                     notifications.showControlFeedback("Nothing paused to resume", snapshot)
+                                AppRepositories.networkRestriction(applicationContext).batteryBlocked() ->
+                                    notifications.showControlFeedback("Waiting for battery or charger", snapshot)
                                 !AppRepositories.networkRestriction(applicationContext).allowsTransfers() ->
                                     notifications.showControlFeedback("No internet connection · Resume All unavailable", snapshot)
                                 else -> {
@@ -438,7 +440,10 @@ class DownloadTransferService : Service() {
         val url = download.url
         val tempFile = File(effectiveTempFilePath)
         val blocked = NetworkRestrictionStartGuard.blockStartIfDisallowed(
-            allowed = AppRepositories.transferAllowance(applicationContext).isAllowed(),
+            allowed = AppRepositories.transferAllowance(applicationContext).isAllowed() &&
+                !AppRepositories.networkRestriction(applicationContext).batteryBlocked(),
+            cause = if (AppRepositories.networkRestriction(applicationContext).batteryBlocked())
+                DownloadPauseCause.BATTERY else DownloadPauseCause.NETWORK_POLICY,
             repository = repository,
             downloadId = downloadId,
             fileLengthBytes = onDiskPartLength(download, effectiveTempFilePath),

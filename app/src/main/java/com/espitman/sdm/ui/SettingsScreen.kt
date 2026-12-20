@@ -56,6 +56,10 @@ internal fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val repository = remember(context) { SettingsRepository.get(context) }
     val settings by repository.settings.collectAsState()
+    var batteryOpen by remember { mutableStateOf(false) }
+    if (batteryOpen) BatterySheet(settings.battery, { batteryOpen = false }) { rules ->
+        repository.update { it.copy(battery = rules) }
+    }
     if (uiState.sites) SiteProfilesSheet(onToast) { uiState.sites = false }
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.1.0" }
     val connections = settings.connections
@@ -137,6 +141,13 @@ internal fun SettingsScreen(
                             ValueRow(SdmIcons.Language, "Site profiles", "Download rules by domain", chevron = true) {
                                 closeSettingsSearch(uiState)
                                 uiState.sites = true
+                            }
+                        }
+                        add(SettingsSearchRow.Battery) {
+                            val rules = settings.battery
+                            ValueRow(SdmIcons.Battery, "Battery management", "Charging and low battery limits",
+                                if (rules.chargingOnly || rules.pauseLow) "On" else "Off", chevron = true) {
+                                batteryOpen = true
                             }
                         }
                     }

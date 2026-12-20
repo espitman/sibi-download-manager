@@ -15,7 +15,6 @@ import com.espitman.sdm.domain.DownloadPauseMutation
 import com.espitman.sdm.domain.DownloadProgressAlignment
 import com.espitman.sdm.domain.DownloadMoveToTopMutation
 import com.espitman.sdm.domain.DownloadQueueReorderMutation
-import com.espitman.sdm.domain.RequeueNetworkPausedMutation
 import com.espitman.sdm.domain.DownloadPriorityMutation
 import com.espitman.sdm.domain.DownloadRenameMutation
 import com.espitman.sdm.domain.DownloadResumeMutation
@@ -394,13 +393,20 @@ class SqliteDownloadRepository(
         }
     }
 
-    override suspend fun requeueNetworkPolicyPaused(nowEpochMillis: Long): List<Download> = onIo {
+    override suspend fun requeueNetworkPolicyPaused(nowEpochMillis: Long) =
+        requeuePolicy(nowEpochMillis, DownloadPauseCause.NETWORK_POLICY)
+
+    override suspend fun requeueBatteryPaused(nowEpochMillis: Long) =
+        requeuePolicy(nowEpochMillis, DownloadPauseCause.BATTERY)
+
+    private suspend fun requeuePolicy(nowEpochMillis: Long, cause: DownloadPauseCause): List<Download> = onIo {
         awaitInitialized()
         mutex.withLock {
             val updated = ArrayList<Download>()
             database.writableDatabase.inTransaction { db ->
                 for (current in downloads.value) {
-                    val next = RequeueNetworkPausedMutation.apply(current, nowEpochMillis) ?: continue
+                    if (current.pauseCause != cause) continue
+                    val next = DownloadResumeMutation.apply(current, nowEpochMillis) ?: continue
                     persistDownloadMutation(db, current.id, current, next)
                     updated += next
                 }

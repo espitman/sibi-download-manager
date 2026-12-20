@@ -243,6 +243,9 @@ object AppRepositories {
                 connectivityMonitor = AndroidValidatedConnectivityMonitor(appContext)
             }
             speedLimiterLocked(appContext)
+            if (restrictionCollectorStarted) return
+            val settingsFlow = SettingsRepository.get(appContext).settings
+            val battery = com.espitman.sdm.download.BatteryMonitor(appContext, settingsFlow.value.battery)
             if (networkRestriction == null) {
                 val monitor = connectivityMonitor!!
                 networkRestriction = NetworkRestrictionCoordinator(
@@ -258,7 +261,12 @@ object AppRepositories {
                             DownloadPauseCause.NETWORK_POLICY,
                         )
                     },
-                    autoResume = { SettingsRepository.get(appContext).settings.value.autoResume },
+                    autoResume = { settingsFlow.value.autoResume },
+                    batteryBlocked = { battery.blocked.value },
+                    batteryResume = { settingsFlow.value.battery.resume },
+                    pauseForBattery = { id ->
+                        DownloadTransferService.pauseTransfer(appContext, id, DownloadPauseCause.BATTERY)
+                    },
                 ).also { it.syncAllowanceFromSnapshot() }
             }
             if (retryCoordinator == null) {
@@ -282,8 +290,8 @@ object AppRepositories {
                     combine(
                         downloads(appContext).downloads.map { rows -> rows.filter { it.state == com.espitman.sdm.domain.DownloadState.FAILED } }.distinctUntilChanged(),
                         SettingsRepository.get(appContext).settings.map { it.automaticRetry() to it.wifiOnly }.distinctUntilChanged(),
-                        connectivityMonitor!!.connectivity, SiteProfiles.rows,
-                    ) { _, _, _, _ -> Unit }.collectLatest {
+                        connectivityMonitor!!.connectivity, SiteProfiles.rows, battery.blocked,
+                    ) { _, _, _, _, _ -> Unit }.collectLatest {
                         while (true) {
                             val next = coordinator.apply() ?: break
                             delay((next - System.currentTimeMillis()).coerceAtLeast(100L))
@@ -300,12 +308,14 @@ object AppRepositories {
                         downloads(appContext).downloads
                             .map { records -> records.map { it.id to it.state } }
                             .distinctUntilChanged(),
-                        SettingsRepository.get(appContext).settings
-                            .map { settings -> settings.wifiOnly to settings.autoResume }
-                            .distinctUntilChanged(),
+                        settingsFlow.map { Triple(it.wifiOnly, it.autoResume, it.battery) }.distinctUntilChanged(),
                         monitor.connectivity,
-                    ) { _, _, _ -> }
-                        .collect { coordinator.apply() }
+                        battery.blocked,
+                    ) { _, policy, _, _ -> policy.third }
+                        .collect { rules ->
+                            battery.update(rules)
+                            coordinator.apply()
+                        }
                 }
             }
         }

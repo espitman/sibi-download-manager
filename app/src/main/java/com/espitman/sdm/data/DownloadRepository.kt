@@ -118,8 +118,12 @@ interface DownloadRepository {
     }
 
     /**
-     * Re-queues only records paused by network policy. Manual pauses stay paused.
+     * Re-queues only records paused by battery policy. Manual pauses stay paused.
      */
+    suspend fun requeueBatteryPaused(nowEpochMillis: Long): List<Download> =
+        schedulingSnapshot().filter { it.pauseCause == DownloadPauseCause.BATTERY }
+            .mapNotNull { resumePaused(it.id, maxOf(nowEpochMillis, it.updatedAtEpochMillis)) }
+
     suspend fun requeueNetworkPolicyPaused(nowEpochMillis: Long): List<Download> {
         awaitInitialized()
         val updated = ArrayList<Download>()
@@ -138,11 +142,12 @@ interface DownloadRepository {
         id: String,
         fileLengthBytes: Long,
         nowEpochMillis: Long,
+        cause: DownloadPauseCause = DownloadPauseCause.NETWORK_POLICY,
     ): Download? {
         val current = get(id) ?: return null
         return when (current.state) {
             DownloadState.QUEUED -> {
-                pauseQueuedPreservingOffsets(nowEpochMillis, DownloadPauseCause.NETWORK_POLICY)
+                pauseQueuedPreservingOffsets(nowEpochMillis, cause)
                 get(id)
             }
             DownloadState.CONNECTING, DownloadState.DOWNLOADING ->
@@ -150,7 +155,7 @@ interface DownloadRepository {
                     id,
                     fileLengthBytes,
                     nowEpochMillis,
-                    DownloadPauseCause.NETWORK_POLICY,
+                    cause,
                 )
             else -> current
         }

@@ -22,6 +22,7 @@ internal enum class SettingsSearchRow {
     AutomaticRetry,
     DailySchedule,
     Sites,
+    Battery,
     WifiOnly,
     SpeedLimit,
     WebPanel,
@@ -131,6 +132,7 @@ internal fun settingsSearchCatalog(
         synonyms = listOf("schedule", "timer", "daily", "pause all", "resume all"),
     ),
     SettingsSearchItem(SettingsSearchRow.Sites, "DOWNLOAD BEHAVIOR", "Site profiles", "Download rules by domain", listOf("host", "headers", "referer", "user agent")),
+    SettingsSearchItem(SettingsSearchRow.Battery, "DOWNLOAD BEHAVIOR", "Battery management", "Charging and low battery limits", listOf("power", "charger", "threshold")),
     SettingsSearchItem(
         row = SettingsSearchRow.WifiOnly,
         groupTitle = "NETWORK",
