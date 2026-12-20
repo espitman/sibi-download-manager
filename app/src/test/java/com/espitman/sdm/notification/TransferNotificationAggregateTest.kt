@@ -11,7 +11,7 @@ import org.junit.Test
 
 class TransferNotificationAggregateTest {
     @Test
-    fun combinesUnfinishedDownloadsIntoOneProgressAndStatus() {
+    fun progressIncludesOnlyActiveTransfersWhileStatusCountsAllPending() {
         val snapshot = TransferNotificationAggregate.from(listOf(
             record("active", DownloadState.DOWNLOADING, 40L, 100L),
             record("queued", DownloadState.QUEUED, 10L, 100L),
@@ -22,12 +22,24 @@ class TransferNotificationAggregateTest {
         assertEquals(3, snapshot.pendingCount)
         assertEquals("1 active | 1 queued | 1 paused", snapshot.statusText)
         assertFalse(snapshot.progress.indeterminate)
-        assertEquals(25, snapshot.progress.percent)
-        assertEquals("100 B / 400 B", snapshot.progress.text)
+        assertEquals(40, snapshot.progress.percent)
+        assertEquals("40 B / 100 B", snapshot.progress.text)
         assertEquals("0 MB/s", snapshot.speedText)
-        assertEquals("0 MB/s | 100 B / 400 B | 1 active | 1 queued | 1 paused", snapshot.compactText())
+        assertEquals("0 MB/s | 40 B / 100 B | 1 active | 1 queued | 1 paused", snapshot.compactText())
         assertFalse(snapshot.compactText().contains('\n'))
         assertTrue(snapshot.compactText().startsWith(snapshot.speedText))
+    }
+
+    @Test
+    fun unknownQueuedSizeAndLargePausedFileDoNotDistortActiveProgress() {
+        val snapshot = TransferNotificationAggregate.from(listOf(
+            record("a", DownloadState.DOWNLOADING, 20, 100),
+            record("b", DownloadState.DOWNLOADING, 180, 300),
+            record("paused", DownloadState.PAUSED, 900_000_000, 12_830_000_000),
+            record("queued", DownloadState.QUEUED, 500, null),
+        ))
+        assertEquals(50, snapshot.visibleProgress?.percent)
+        assertEquals("200 B / 400 B", snapshot.visibleProgress?.text)
     }
 
     @Test
@@ -97,6 +109,17 @@ class TransferNotificationAggregateTest {
         ))
         assertEquals(0, snapshot.pendingCount)
         assertEquals("", snapshot.statusText)
+    }
+
+    @Test fun idleSummaryOmitsSpeedAndProgressEvenWithUnknownSize() {
+        val idle = TransferNotificationAggregate.from(listOf(
+            record("paused", DownloadState.PAUSED, 0, 100),
+            record("queued", DownloadState.QUEUED, 0, null),
+        ))
+        assertEquals(null, idle.visibleProgress)
+        assertEquals("1 queued | 1 paused", idle.compactText())
+        val active = TransferNotificationAggregate.from(listOf(record("live", DownloadState.DOWNLOADING, 20, 100)))
+        assertEquals(20, active.visibleProgress?.percent)
     }
 
     private fun record(id: String, state: DownloadState, downloaded: Long, total: Long?) = Download(

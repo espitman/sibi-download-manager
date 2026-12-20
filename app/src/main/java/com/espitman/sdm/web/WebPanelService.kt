@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -13,8 +12,8 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import android.os.IBinder
-import androidx.core.app.NotificationCompat
-import com.espitman.sdm.MainActivity
+import com.espitman.sdm.notification.TransferNotificationCoordinator
+import com.espitman.sdm.data.AppRepositories
 import java.net.Inet4Address
 import java.net.InetAddress
 import kotlinx.coroutines.CoroutineScope
@@ -44,18 +43,11 @@ class WebPanelService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("sdm_web", "Local-network web panel", NotificationManager.IMPORTANCE_LOW))
         WebPanelRuntime.initialize(this)
-        val notification = notification()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(4080, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        else startForeground(4080, notification)
-        scope.launch {
-            WebPanelRuntime.access.requests.collect { manager.notify(4080, notification()) }
-        }
-        scope.launch {
-            WebPanelRuntime.folderAccess.pending.collect { manager.notify(4080, notification()) }
-        }
-        scope.launch {
-            WebPanelRuntime.fileHandoff.pending.collect { manager.notify(4080, notification()) }
-        }
+        updateNotification()
+        scope.launch { WebPanelRuntime.access.requests.collect { updateNotification() } }
+        scope.launch { WebPanelRuntime.folderAccess.pending.collect { updateNotification() } }
+        scope.launch { WebPanelRuntime.fileHandoff.pending.collect { updateNotification() } }
+        scope.launch { WebPanelRuntime.status.collect { updateNotification() } }
         scope.launch {
             while (true) {
                 WebPanelRuntime.access.expire()
@@ -69,19 +61,24 @@ class WebPanelService : Service() {
         connectivity.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET).build(), callback)
     }
-    private fun notification(): android.app.Notification {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    private val notifications by lazy { TransferNotificationCoordinator(this) }
+    private fun updateNotification() {
+        notifications.updatePanel(this, panelStatus(), AppRepositories.downloads(this).downloads.value)
+    }
+
+    private fun panelStatus(): TransferNotificationCoordinator.PanelStatus {
         val stop = PendingIntent.getService(this, 1, Intent(this, WebPanelService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val pending = WebPanelRuntime.access.requests.value.firstOrNull()
         val folder = WebPanelRuntime.folderAccess.pending.value
         val file = WebPanelRuntime.fileHandoff.pending.value
-        return NotificationCompat.Builder(this, "sdm_web").setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle(when { pending != null -> "Web panel access request"; folder != null -> "Choose download folder"; file != null -> "File request from web panel"; else -> "SDM web panel" })
-            .setContentText(pending?.let { "${it.browser} · ${it.address}. Open SDM to approve." }
+        return TransferNotificationCoordinator.PanelStatus(
+            title = when { pending != null -> "Web panel access request"; folder != null -> "Choose download folder"; file != null -> "File request from web panel"; else -> "SDM Web panel" },
+            detail = pending?.let { "${it.browser} · ${it.address}. Open SDM to approve." }
                 ?: folder?.let { "Open SDM to select ${it.category?.label?.lowercase() ?: "the default"} download folder." }
                 ?: file?.let { "${it.browserName}: open SDM to ${if(it.action==com.espitman.sdm.storage.CompletedFileAction.Open) "open" else "share"} ${it.identity.fileName}." }
-                ?: WebPanelRuntime.status.value.error ?: "Local-network access is enabled")
-            .setContentIntent(open).addAction(0, "Stop panel", stop).setOngoing(true).setOnlyAlertOnce(true).build()
+                ?: WebPanelRuntime.status.value.error ?: "Local-network access is enabled",
+            stop = stop,
+        )
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "stop" || !WebPanelRuntime.enabled(this)) { WebPanelRuntime.stop(this); stopSelf(); return START_NOT_STICKY }
@@ -127,7 +124,6 @@ class WebPanelService : Service() {
                         WebPanelRuntime.folderAccess.cancelAll(); WebPanelRuntime.fileHandoff.cancelAll()
                         WebPanelRuntime.mutableStatus.value = WebPanelStatus(port = transport.port,
                             error = "The web panel stopped unexpectedly. Restart it from SDM. Downloads continue on your phone.")
-                        getSystemService(NotificationManager::class.java).notify(4080, notification())
                     }
                 }
             }
@@ -159,6 +155,7 @@ class WebPanelService : Service() {
         server?.close(); server = null; boundAddress = null
         WebPanelRuntime.access.cancelPairing()
         WebPanelRuntime.mutableStatus.value = WebPanelStatus(port = WebPanelRuntime.port(this))
+        notifications.updatePanel(this, null, AppRepositories.downloads(this).downloads.value)
         super.onDestroy()
     }
     override fun onBind(intent: Intent?): IBinder? = null

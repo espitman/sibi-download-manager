@@ -8,7 +8,6 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
-import androidx.core.app.ServiceCompat
 import com.espitman.sdm.data.AppRepositories
 import com.espitman.sdm.data.settings.SettingsRepository
 import com.espitman.sdm.data.settings.automaticRetry
@@ -245,7 +244,7 @@ class DownloadTransferService : Service() {
             applyTransferWakeLockLocked(shouldHold = false)
         }
         val teardownSnapshot = AppRepositories.downloads(applicationContext).downloads.value
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        notifications.leaveForeground(this)
         notifications.onServiceTeardown(
             downloads = teardownSnapshot,
             settings = SettingsRepository.get(applicationContext).settings.value,

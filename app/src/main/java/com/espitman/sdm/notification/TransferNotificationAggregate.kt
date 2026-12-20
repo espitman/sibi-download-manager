@@ -14,6 +14,8 @@ internal data class TransferNotificationAggregate(
 ) {
     val pendingCount: Int get() = activeCount + queuedCount + pausedCount
 
+    val visibleProgress: TransferNotificationProgress? get() = progress.takeIf { activeCount > 0 }
+
     val speedText: String get() = decimalSpeedDisplay(bytesPerSecond).formatted
 
     val statusText: String
@@ -26,8 +28,10 @@ internal data class TransferNotificationAggregate(
     fun compactText(completedSinceStart: Int = 0, stalledCount: Int = 0): String {
         if (pendingCount == 0) return ""
         return buildList {
-            add(speedText)
-            add(progress.text)
+            visibleProgress?.let {
+                add(speedText)
+                add(it.text)
+            }
             add(statusText)
             if (completedSinceStart > 0) add("$completedSinceStart completed")
             if (stalledCount > 0) add("$stalledCount stalled")
@@ -36,23 +40,20 @@ internal data class TransferNotificationAggregate(
 
     companion object {
         fun from(downloads: List<Download>, bytesPerSecond: Long = 0L): TransferNotificationAggregate {
-            val pending = downloads.filter {
-                it.state == DownloadState.CONNECTING ||
-                    it.state == DownloadState.DOWNLOADING ||
-                    it.state == DownloadState.QUEUED ||
-                    it.state == DownloadState.PAUSED
+            val active = downloads.filter {
+                it.state == DownloadState.CONNECTING || it.state == DownloadState.DOWNLOADING
             }
-            val downloaded = pending.fold(0L) { sum, item ->
+            val downloaded = active.fold(0L) { sum, item ->
                 saturatingAdd(sum, item.downloadedBytes.coerceAtLeast(0L))
             }
-            val knownTotal = pending.all { (it.totalBytes ?: 0L) > 0L }
-            val total = if (knownTotal) pending.fold(0L) { sum, item ->
+            val knownTotal = active.all { (it.totalBytes ?: 0L) > 0L }
+            val total = if (knownTotal) active.fold(0L) { sum, item ->
                 saturatingAdd(sum, (item.totalBytes ?: 0L).coerceAtLeast(item.downloadedBytes))
             } else null
             return TransferNotificationAggregate(
-                activeCount = pending.count { it.state == DownloadState.CONNECTING || it.state == DownloadState.DOWNLOADING },
-                queuedCount = pending.count { it.state == DownloadState.QUEUED },
-                pausedCount = pending.count { it.state == DownloadState.PAUSED },
+                activeCount = active.size,
+                queuedCount = downloads.count { it.state == DownloadState.QUEUED },
+                pausedCount = downloads.count { it.state == DownloadState.PAUSED },
                 progress = TransferNotificationProgress.from(downloaded, total),
                 bytesPerSecond = bytesPerSecond.coerceAtLeast(0L),
             )

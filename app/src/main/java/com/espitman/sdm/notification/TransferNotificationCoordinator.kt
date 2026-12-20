@@ -26,13 +26,44 @@ class TransferNotificationCoordinator(context: Context) {
     private val completionAlerts = CompletionAlertTracker()
     private val stallAlerts = StallAlertTracker()
     private val stalledIds = linkedSetOf<String>()
-    private val notificationGuard = Any()
+    private var latestAggregate: TransferNotificationAggregate? = null
     private val speedTracker = RecentTransferSpeedTracker()
     private var completedSinceStart = 0
     private var serviceTornDown = false
     private var serviceAlive = false
     private var legacyCleaned = false
     @Volatile private var controlFeedback: Pair<String, Long>? = null
+
+    internal fun updatePanel(service: Service, status: PanelStatus?, downloads: List<Download>) {
+        synchronized(notificationGuard) {
+            if (panel == status) return
+            val starting = panel == null
+            val manager = appContext.getSystemService(NotificationManager::class.java)
+            val id = TransferNotificationChannelSpec.ONGOING_NOTIFICATION_ID
+            if (starting) ensureChannel()
+            if (status == null) ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_DETACH)
+            panel = status
+            val owner = transfer ?: this
+            val aggregate = transfer?.latestAggregate ?: TransferNotificationAggregate.from(downloads)
+            if (status == null && transfer == null && aggregate.pendingCount == 0) {
+                manager.cancel(id)
+                return
+            }
+            val notification = owner.aggregateNotification(aggregate, foreground = transfer != null)
+            if (starting) {
+                ServiceCompat.startForeground(service, id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            } else {
+                manager.notify(id, notification)
+            }
+        }
+    }
+
+    internal fun leaveForeground(service: Service) {
+        synchronized(notificationGuard) {
+            ServiceCompat.stopForeground(service, if (panel == null) ServiceCompat.STOP_FOREGROUND_REMOVE
+                else ServiceCompat.STOP_FOREGROUND_DETACH)
+        }
+    }
 
     fun showControlFeedback(message: String, downloads: List<Download>) {
         val manager = appContext.getSystemService(NotificationManager::class.java) ?: return
@@ -72,13 +103,14 @@ class TransferNotificationCoordinator(context: Context) {
     }
 
     /** Reconcile a previous process's notification without creating per-download entries. */
-    fun clearOrphanSummary(downloads: List<Download>) {
+    fun clearOrphanSummary(downloads: List<Download>): Unit = synchronized(notificationGuard) {
+        if (transfer != null) return
         if (downloads.any { it.state == DownloadState.CONNECTING || it.state == DownloadState.DOWNLOADING }) return
         val manager = appContext.getSystemService(NotificationManager::class.java) ?: return
         try {
             cancelLegacyNotifications(manager, downloads)
             val aggregate = TransferNotificationAggregate.from(downloads, bytesPerSecond = 0L)
-            if (aggregate.pendingCount > 0) {
+            if (aggregate.pendingCount > 0 || panel != null) {
                 ensureChannel()
                 manager.notify(TransferNotificationChannelSpec.ONGOING_NOTIFICATION_ID, aggregateNotification(aggregate, foreground = false))
             } else {
@@ -111,26 +143,34 @@ class TransferNotificationCoordinator(context: Context) {
         foreground: Boolean,
         alert: Boolean = false,
     ): Notification {
+        val web = panel
+        val onlyPanel = web != null && !foreground && aggregate?.pendingCount == 0 && completedSinceStart == 0
+        val summary = controlFeedback?.takeIf { SystemClock.elapsedRealtime() < it.second }?.first
+            ?: compactNotificationText(aggregate, completedSinceStart, stalledIds.size)
         val appName = appContext.getString(R.string.app_name)
         val builder = NotificationCompat.Builder(
             appContext,
-            if (alert) TransferAlertChannelSpec.ID else channelSpec().id,
+            if (alert) TransferAlertChannelSpec.ID else if (onlyPanel) "sdm_web" else channelSpec().id,
         )
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(appName)
-            .setContentText(
-                controlFeedback?.takeIf { SystemClock.elapsedRealtime() < it.second }?.first
-                    ?: compactNotificationText(aggregate, completedSinceStart, stalledIds.size),
-            )
+            .setSmallIcon(if (aggregate?.activeCount == 0) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_sys_download)
+            .setContentTitle(if (onlyPanel) web?.title else appName)
+            .setContentText(if (onlyPanel) web?.detail else summary)
             .setContentIntent(listPendingIntent())
-            .setOngoing(foreground)
+            .setOngoing(foreground || web != null)
             .setSilent(!alert)
             .setOnlyAlertOnce(!alert)
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setCategory(if (aggregate?.visibleProgress == null) NotificationCompat.CATEGORY_STATUS else NotificationCompat.CATEGORY_PROGRESS)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (aggregate != null && aggregate.pendingCount > 0) {
-            builder.setProgress(aggregate.progress.max, aggregate.progress.percent, aggregate.progress.indeterminate)
+            aggregate.visibleProgress?.let { builder.setProgress(it.max, it.percent, it.indeterminate) }
             addBulkActions(builder, aggregate)
+        }
+        if (web != null) {
+            if (!onlyPanel) {
+                builder.setSubText(web.title.removePrefix("SDM "))
+                builder.setStyle(NotificationCompat.BigTextStyle().bigText("$summary\n${web.detail}"))
+            }
+            builder.addAction(0, "Stop panel", web.stop)
         }
         return builder.build()
     }
@@ -138,13 +178,16 @@ class TransferNotificationCoordinator(context: Context) {
     fun tryEnterForeground(service: Service): Boolean {
         return try {
             ensureChannel()
-            ServiceCompat.startForeground(
-                service,
-                TransferNotificationChannelSpec.ONGOING_NOTIFICATION_ID,
-                ongoingTransferNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-            )
-            synchronized(notificationGuard) { serviceAlive = true }
+            synchronized(notificationGuard) {
+                ServiceCompat.startForeground(
+                    service,
+                    TransferNotificationChannelSpec.ONGOING_NOTIFICATION_ID,
+                    ongoingTransferNotification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                )
+                serviceAlive = true
+                transfer = this
+            }
             true
         } catch (_: SecurityException) {
             false
@@ -223,6 +266,7 @@ class TransferNotificationCoordinator(context: Context) {
         synchronized(notificationGuard) {
             serviceTornDown = true
             serviceAlive = false
+            if (transfer === this) transfer = null
             completedSinceStart += completionAlerts.observe(downloads, settings.downloadComplete).toPost.size
             try {
                 cancelLegacyNotifications(manager, downloads)
@@ -232,6 +276,13 @@ class TransferNotificationCoordinator(context: Context) {
                         TransferNotificationChannelSpec.ONGOING_NOTIFICATION_ID,
                         aggregateNotification(aggregate, foreground = false),
                     )
+                    panel != null -> {
+                        val alert = settings.downloadComplete && completedSinceStart > 0
+                        if (alert) ensureAlertChannel(manager)
+                        else completedSinceStart = 0
+                        manager.notify(TransferNotificationChannelSpec.ONGOING_NOTIFICATION_ID,
+                            aggregateNotification(aggregate, foreground = false, alert = alert))
+                    }
                     settings.downloadComplete && completedSinceStart > 0 -> {
                         ensureAlertChannel(manager)
                         manager.cancel(TransferNotificationChannelSpec.ONGOING_NOTIFICATION_ID)
@@ -286,7 +337,7 @@ class TransferNotificationCoordinator(context: Context) {
 
     private fun currentAggregate(downloads: List<Download>, nowElapsedMs: Long): TransferNotificationAggregate {
         val bytesPerSecond = speedTracker.aggregateBytesPerSecond(downloads, nowElapsedMs)
-        return TransferNotificationAggregate.from(downloads, bytesPerSecond)
+        return TransferNotificationAggregate.from(downloads, bytesPerSecond).also { latestAggregate = it }
     }
 
     private fun addBulkActions(builder: NotificationCompat.Builder, aggregate: TransferNotificationAggregate) {
@@ -331,7 +382,14 @@ class TransferNotificationCoordinator(context: Context) {
         )
     }
 
+    internal data class PanelStatus(val title: String, val detail: String, val stop: PendingIntent)
+
+    // Both foreground services own the same Android notification ID. Serialize updates
+    // so a panel request cannot overwrite a concurrent progress or teardown update.
     companion object {
+        private val notificationGuard = Any()
+        private var panel: PanelStatus? = null
+        private var transfer: TransferNotificationCoordinator? = null
         const val GROUP_KEY = TransferNotificationChannelSpec.ID
         const val CHILD_NOTIFICATION_ID = 1002
         const val COMPLETION_NOTIFICATION_ID = 1003

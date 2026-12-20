@@ -88,6 +88,8 @@ class TransferNotificationAggregateDeviceTest {
                     ongoing = false,
                 ),
             )
+            assertEquals(0, notifications.single().notification.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
+            assertTrue(!notifications.single().notification.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
             assertEquals(0, notifications.single().notification.flags and Notification.FLAG_ONGOING_EVENT)
         } finally {
             manager.cancelAll()

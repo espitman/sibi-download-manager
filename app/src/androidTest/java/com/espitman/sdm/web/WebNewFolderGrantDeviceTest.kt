@@ -43,7 +43,7 @@ class WebNewFolderGrantDeviceTest {
    prepared.writeText(name);accepted.delete()
    withTimeout(120000){while(folders.pending.value==null)delay(100)}
    request=checkNotNull(folders.pending.value);assertEquals(expectedCategory,request!!.category)
-   withTimeout(10000){while(context.getSystemService(NotificationManager::class.java).activeNotifications.none{it.id==4080&&it.notification.extras.getString("android.title")=="Choose download folder"})delay(100)}
+   withTimeout(10000){while(context.getSystemService(NotificationManager::class.java).activeNotifications.none{it.id==1001 && listOf("android.title","android.subText").any { key -> it.notification.extras.getCharSequence(key)?.toString()=="Choose download folder" }})delay(100)}
    val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
    check(!context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked){"Unlock the phone before Android picker verification"}
    if(InstrumentationRegistry.getArguments().getString("manualNotification")!="true") {
