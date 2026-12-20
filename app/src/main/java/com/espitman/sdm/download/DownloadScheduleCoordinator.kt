@@ -127,7 +127,10 @@ class DownloadScheduleAlarmReceiver : BroadcastReceiver() {
                 AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
             )
         ) return
-        if (intent.action != DownloadScheduleCoordinator.ACTION_TICK) DailyBulkSchedule.arm(context)
+        // A date rollover may coincide with a queued midnight alarm. Its wall-clock instant is unchanged.
+        if (intent.action != DownloadScheduleCoordinator.ACTION_TICK && intent.action != Intent.ACTION_DATE_CHANGED) {
+            DailyBulkSchedule.arm(context)
+        }
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {

@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 class DownloadRecoveryBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        DailyBulkSchedule.arm(context)
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             var repository: SqliteDownloadRepository? = null
@@ -26,7 +27,6 @@ class DownloadRecoveryBootReceiver : BroadcastReceiver() {
                     armTick = { next -> armScheduleTick(context, next) },
                 )
                 com.espitman.sdm.data.AppRepositories.automaticRetry(context).apply()
-                DailyBulkSchedule.arm(context)
             } finally {
                 repository?.close()
                 pendingResult.finish()

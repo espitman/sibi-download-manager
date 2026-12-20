@@ -135,7 +135,7 @@ internal fun SettingsScreen(
                             ValueRow(SdmIcons.Refresh, "Automatic retry", "Retry temporary download failures", if(settings.retryCount == 0) "Off" else "${settings.retryCount} · ${settings.retryDelaySeconds}s", chevron = true) { overlay = SettingsOverlay.AutomaticRetry }
                         }
                         add(SettingsSearchRow.DailySchedule) {
-                            ValueRow(SdmIcons.Schedule, "Scheduled downloads", "Daily resume all and pause all", if (settings.dailyBulkScheduleEnabled) "On" else "Off", chevron = true) { overlay = SettingsOverlay.DailySchedule }
+                            ValueRow(SdmIcons.Schedule, "Scheduled downloads", "Resume and pause all by day and time", if (settings.schedules.any { it.enabled }) "On" else "Off", chevron = true) { overlay = SettingsOverlay.DailySchedule }
                         }
                         add(SettingsSearchRow.Sites) {
                             ValueRow(SdmIcons.Language, "Site profiles", "Download rules by domain", chevron = true) {
@@ -253,11 +253,9 @@ internal fun SettingsScreen(
             settings = settings,
             visible = overlay != null,
             onDismiss = { overlay = null },
-            onSave = { enabled, resumeMinute, pauseMinute ->
-                repository.update { it.copy(dailyBulkScheduleEnabled = enabled, dailyResumeMinute = resumeMinute, dailyPauseMinute = pauseMinute) }
+            onSave = { rows ->
+                repository.update { it.copy(weeklySchedules = rows, dailyBulkScheduleEnabled = false) }
                 com.espitman.sdm.download.DailyBulkSchedule.arm(context)
-                overlay = null
-                toast(if (enabled) "Daily schedule enabled" else "Daily schedule disabled")
             },
         )
         SettingsOverlay.SpeedLimit -> {

@@ -38,6 +38,7 @@ object DownloadBackupCodec {
             .put("wifiOnly",s.wifiOnly).put("downloadComplete",s.downloadComplete).put("speedAlerts",s.speedAlerts)
             .put("theme",s.theme).put("unlimitedSpeed",s.unlimitedSpeed).put("speedLimitMbps",s.speedLimitMbps)
             .put("speedLimitWifiOnly",s.speedLimitWifiOnly).put("dailyBulkScheduleEnabled",s.dailyBulkScheduleEnabled)
+            .put("weeklySchedules", s.weeklySchedules?.let { com.espitman.sdm.data.settings.WeeklySchedule.encode(it) })
             .put("dailyResumeMinute",s.dailyResumeMinute).put("dailyPauseMinute",s.dailyPauseMinute)) }
         if(settings != null && categoryFolders != null) root.put("categoryFolders", JSONObject()
             .put("enabled", categoryFolders.enabled).put("rules", JSONArray().apply {
@@ -94,6 +95,7 @@ object DownloadBackupCodec {
                 verifyCopies=s.optBoolean("verifyCopies",false),autoResume=s.getBoolean("autoResume"),wifiOnly=s.getBoolean("wifiOnly"),downloadComplete=s.getBoolean("downloadComplete"),
                 speedAlerts=s.getBoolean("speedAlerts"),theme=s.getString("theme"),unlimitedSpeed=s.getBoolean("unlimitedSpeed"),
                 speedLimitMbps=s.getDouble("speedLimitMbps").toFloat(),speedLimitWifiOnly=s.getBoolean("speedLimitWifiOnly"),
+                weeklySchedules=s.optJSONArray("weeklySchedules")?.let { com.espitman.sdm.data.settings.WeeklySchedule.decode(it) },
                 dailyBulkScheduleEnabled=s.getBoolean("dailyBulkScheduleEnabled"),dailyResumeMinute=s.strictInt("dailyResumeMinute"),dailyPauseMinute=s.strictInt("dailyPauseMinute")).also {
                 require(it.retryCount in 0..10 && it.retryDelaySeconds in AutomaticRetrySettings.DELAYS) { "Invalid retry settings." }
                 require(it.connections in listOf(8,16,24,32) && it.simultaneous in 1..10 && it.theme in listOf("dark","light")) { "Invalid settings in backup." }

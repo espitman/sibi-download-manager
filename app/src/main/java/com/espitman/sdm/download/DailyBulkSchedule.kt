@@ -7,10 +7,11 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.espitman.sdm.data.settings.SettingsRepository
+import com.espitman.sdm.data.settings.nextScheduleBoundary
 import java.time.Instant
 import java.time.ZoneId
 
-/** Two independent wall-clock alarms, so editing the per-download schedule cannot cancel them. */
+/** Global resume/pause windows are independent of per-file alarms. */
 object DailyBulkSchedule {
     const val ACTION_RESUME = "com.espitman.sdm.DAILY_RESUME_ALL"
     const val ACTION_PAUSE = "com.espitman.sdm.DAILY_PAUSE_ALL"
@@ -23,44 +24,50 @@ object DailyBulkSchedule {
             .atStartOfDay().plusMinutes(minuteOfDay.toLong()).atZone(zone).toInstant().toEpochMilli()
     }
 
-    fun arm(context: Context) {
+    @Synchronized fun arm(context: Context) {
         val alarm = context.getSystemService(AlarmManager::class.java) ?: return
-        val settings = SettingsRepository.get(context).settings.value
-        val now = System.currentTimeMillis()
-        listOf(ACTION_RESUME to settings.dailyResumeMinute, ACTION_PAUSE to settings.dailyPauseMinute)
-            .forEachIndexed { index, (action, minute) ->
-                val pending = PendingIntent.getBroadcast(
-                    context, 400 + index,
-                    Intent(context, DailyBulkScheduleReceiver::class.java).setAction(action),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-                alarm.cancel(pending)
-                if (!settings.dailyBulkScheduleEnabled) return@forEachIndexed
-                val next = nextOccurrence(minute, now, ZoneId.systemDefault())
-                try {
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarm.canScheduleExactAlarms()) {
-                        alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending)
-                    } else {
-                        alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending)
-                    }
-                } catch (_: SecurityException) {
-                    alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending)
+        val rows = SettingsRepository.get(context).settings.value.schedules
+        val edge = nextScheduleBoundary(rows, System.currentTimeMillis(), ZoneId.systemDefault())
+        // Cancel both legacy alarms on migration and when a schedule changes direction.
+        listOf(ACTION_RESUME, ACTION_PAUSE).forEachIndexed { index, action ->
+            val pending = PendingIntent.getBroadcast(
+                context, 400 + index,
+                Intent(context, DailyBulkScheduleReceiver::class.java).setAction(action)
+                    .putExtra("boundary", edge?.at ?: 0L),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            alarm.cancel(pending)
+            if (edge == null || edge.resume != (action == ACTION_RESUME)) return@forEachIndexed
+            try {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarm.canScheduleExactAlarms()) {
+                    alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, edge.at, pending)
+                } else {
+                    alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, edge.at, pending)
                 }
+            } catch (_: SecurityException) {
+                alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, edge.at, pending)
             }
+        }
     }
 }
 
 class DailyBulkScheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action !in setOf(DailyBulkSchedule.ACTION_RESUME, DailyBulkSchedule.ACTION_PAUSE)) return
-        // A disabled or edited schedule may leave an already dispatched alarm in flight.
-        val settings = SettingsRepository.get(context).settings.value
-        if (settings.dailyBulkScheduleEnabled) {
-            when (intent.action) {
-                DailyBulkSchedule.ACTION_RESUME -> DownloadTransferService.resumeAll(context)
-                DailyBulkSchedule.ACTION_PAUSE -> DownloadTransferService.pauseAll(context)
-            }
+        val rows = SettingsRepository.get(context).settings.value.schedules
+        val at = intent.getLongExtra("boundary", 0L)
+        val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        try {
+            // Check the original edge again; ignore an edited rule or a delivery after its window closed.
+            if (at <= 0 || at > now) return
+            val edge = nextScheduleBoundary(rows, at - 1, zone) ?: return
+            if (edge.at != at || edge.resume != (intent.action == DailyBulkSchedule.ACTION_RESUME)) return
+            if (nextScheduleBoundary(rows, at, zone)?.at?.let { it <= now } == true) return
+            if (edge.resume) DownloadTransferService.resumeAll(context)
+            else DownloadTransferService.pauseAll(context)
+        } finally {
+            DailyBulkSchedule.arm(context)
         }
-        DailyBulkSchedule.arm(context)
     }
 }

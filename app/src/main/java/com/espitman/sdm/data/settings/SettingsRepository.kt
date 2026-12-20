@@ -37,7 +37,14 @@ data class SdmSettings(
     val verifyCopies: Boolean = false,
     val battery: BatteryRules = BatteryRules(),
     val allowRoaming: Boolean = false,
-)
+    val weeklySchedules: List<WeeklySchedule>? = null,
+) {
+    // Older preferences and backups stored a single daily alarm.
+    val schedules: List<WeeklySchedule> get() = weeklySchedules ?: if (dailyBulkScheduleEnabled ||
+        dailyResumeMinute != 60 || dailyPauseMinute != 420) listOf(
+        WeeklySchedule("daily", "Daily", 127, dailyResumeMinute, dailyPauseMinute, dailyBulkScheduleEnabled)
+    ) else emptyList()
+}
 
 internal fun SdmSettings.validate() {
     require(connections in listOf(8, 16, 24, 32)) { "Connections must be 8, 16, 24, or 32" }
@@ -90,6 +97,7 @@ class SettingsRepository internal constructor(private val preferences: SharedPre
             .putBoolean("unlimited_speed", value.unlimitedSpeed)
             .putFloat("speed_limit_mbps", value.speedLimitMbps)
             .putBoolean("speed_limit_wifi_only", value.speedLimitWifiOnly)
+            .putString("weekly_schedules", value.weeklySchedules?.let { WeeklySchedule.encode(it).toString() })
             .putBoolean("daily_bulk_schedule_enabled", value.dailyBulkScheduleEnabled)
             .putInt("daily_resume_minute", value.dailyResumeMinute)
             .putInt("daily_pause_minute", value.dailyPauseMinute)
@@ -122,6 +130,9 @@ class SettingsRepository internal constructor(private val preferences: SharedPre
         unlimitedSpeed = preferences.getBoolean("unlimited_speed", false),
         speedLimitMbps = preferences.getFloat("speed_limit_mbps", 10f),
         speedLimitWifiOnly = preferences.getBoolean("speed_limit_wifi_only", false),
+        weeklySchedules = preferences.getString("weekly_schedules", null)?.let {
+            WeeklySchedule.decode(org.json.JSONArray(it))
+        },
         dailyBulkScheduleEnabled = preferences.getBoolean("daily_bulk_schedule_enabled", false),
         dailyResumeMinute = preferences.getInt("daily_resume_minute", 60),
         dailyPauseMinute = preferences.getInt("daily_pause_minute", 420),

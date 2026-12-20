@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) com.espitman.sdm.download.DailyBulkSchedule.arm(applicationContext)
         val showSplash = splashLaunchPolicy.shouldShow(restoredActivity = savedInstanceState != null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splashView -> splashView.remove() }

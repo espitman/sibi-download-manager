@@ -700,6 +700,15 @@ class WebAppBridge(context: Context) {
                 .put("connections", settings.connections).put("simultaneous", settings.simultaneous)
                 .put("wifiOnly", settings.wifiOnly).put("retryCount", settings.retryCount).put("retryDelaySeconds", settings.retryDelaySeconds)
                 .put("autoResume", settings.autoResume).put("verifyCopies", settings.verifyCopies).put("downloadComplete", settings.downloadComplete).put("speedAlerts", settings.speedAlerts)
+                .apply {
+                    settings.weeklySchedules?.let { rows ->
+                        put("weeklySchedules", JSONArray(rows.map { row ->
+                            val key = "schedule.${row.id}."
+                            put(key + "enabled", row.enabled).put(key + "start", row.start).put(key + "end", row.end)
+                            JSONObject().put("key", key).put("name", row.name).put("days", row.dayLabel)
+                        }))
+                    }
+                }
                 .put("dailyBulkScheduleEnabled", settings.dailyBulkScheduleEnabled).put("dailyResumeMinute", settings.dailyResumeMinute).put("dailyPauseMinute", settings.dailyPauseMinute)
                 .put("unlimitedSpeed", settings.unlimitedSpeed).put("speedLimitMbps", settings.speedLimitMbps).put("speedLimitWifiOnly", settings.speedLimitWifiOnly).put("theme", settings.theme))
     }

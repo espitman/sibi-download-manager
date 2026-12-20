@@ -10,7 +10,13 @@ internal object WebSettingsPatch {
         val allowed = setOf("connections", "simultaneous", "retryCount", "retryDelaySeconds", "wifiOnly",
             "autoResume", "verifyCopies", "downloadComplete", "speedAlerts", "unlimitedSpeed", "speedLimitMbps", "speedLimitWifiOnly", "theme",
             "dailyBulkScheduleEnabled", "dailyResumeMinute", "dailyPauseMinute")
-        require(body.keys().asSequence().all { it in allowed }) { "Unknown setting" }
+        val scheduleKeys = current.weeklySchedules.orEmpty().flatMap {
+            listOf("enabled", "start", "end").map { field -> "schedule.${it.id}.$field" }
+        }.toSet()
+        require(current.weeklySchedules == null || body.keys().asSequence().none { it.startsWith("daily") }) {
+            "Schedules changed. Refresh settings."
+        }
+        require(body.keys().asSequence().all { it in allowed || it in scheduleKeys }) { "Unknown setting" }
         fun integer(key: String, fallback: Int): Int {
             if (!body.has(key)) return fallback
             val value = body.get(key)
@@ -34,6 +40,11 @@ internal object WebSettingsPatch {
             value
         } else current.theme
         val result = current.copy(
+            weeklySchedules = current.weeklySchedules?.map { rule ->
+                val key = "schedule.${rule.id}."
+                rule.copy(enabled = bool(key + "enabled", rule.enabled),
+                    start = integer(key + "start", rule.start), end = integer(key + "end", rule.end))
+            },
             connections = integer("connections", current.connections),
             simultaneous = integer("simultaneous", current.simultaneous),
             retryCount = integer("retryCount", current.retryCount),
