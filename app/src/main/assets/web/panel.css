@@ -693,3 +693,11 @@ h1,h2,h3,.logo,.stat strong,.ring strong,.torrent-total>strong,.details-metrics 
 .duplicate-choice{margin:8px 0;padding:10px;border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
 .duplicate-choice>div{display:flex;flex-wrap:wrap;gap:8px}
 .duplicate-choice button{font-size:13px;padding:6px;min-height:32px}
+
+#batch-fields{border:0;min-width:0;padding:0;margin:0}
+#batch-fields label,#batch-fields small{display:block;margin:10px 0;overflow-wrap:anywhere}
+#batch-fields .batch-range{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#batch-fields input:not([type=checkbox],[type=radio]),#batch-fields select{width:100%;min-width:0}
+#batch-fields .batch-row{margin-top:12px;padding:14px}
+#batch-fields input[type=checkbox]{margin-inline-end:10px}
+#modal [data-action^="batch-"][hidden],#batch-fields [hidden]{display:none}

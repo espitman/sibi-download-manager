@@ -1132,7 +1132,7 @@ private fun DownloadsHeader(
             }
             HorizontalDivider(thickness = 1.dp, color = SdmGold.copy(alpha = .14f))
             AnimatedVisibility(searchOpen, enter = fadeIn(tween(140)), exit = fadeOut(tween(120))) {
-                Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                Box(Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp)) {
                     BasicTextField(
                         value = query, onValueChange = onQueryChange, singleLine = true,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = SdmText, fontSize = 13.sp), cursorBrush = SolidColor(SdmGold),

@@ -24,7 +24,7 @@ internal fun privateGroupFolder(base: File, path: List<String>): File {
 }
 
 @Synchronized
-internal fun groupDocument(context: Context, tree: String, path: List<String>): String? {
+internal fun groupDocument(context: Context, tree: String, path: List<String>, create: Boolean = true): String? {
     if (path.isEmpty()) return null
     validateDirectoryNames(path)
     val resolver = context.contentResolver
@@ -45,6 +45,7 @@ internal fun groupDocument(context: Context, tree: String, path: List<String>): 
             return null
         }
         parent = find() ?: run {
+            if (!create) return null
             val made = DC.createDocument(resolver, parent, Doc.MIME_TYPE_DIR, name)
             requireNotNull(find()?.takeIf { made != null && DC.getDocumentId(it) == DC.getDocumentId(made) }) {
                 "Unable to create folder $name"

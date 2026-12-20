@@ -439,7 +439,7 @@ async function showRemoval(ids) {
   const message=incomplete?`${incomplete} incomplete download${incomplete===1?'':'s'} and their partial files will be removed. They cannot be resumed afterward.`:'Choose whether to keep the downloaded files in Files.';
   showModal(completed&& !incomplete?'Remove from Completed?':'Delete selected downloads?',`<p>${escapeText(message)}</p>${completed?`<label class="switch-row"><span><strong>Keep downloaded files</strong><small>${completed} completed file${completed===1?'':'s'} will remain in Files</small></span><input id="remove-keep-files" type="checkbox" checked></label>`:''}<p id="remove-error" class="error" role="alert"></p>`,button(completed?'Remove only':'Delete','confirm-remove',null,completed?'primary':'danger'),'Keep');
 }
-function addTabs(active) {return `<nav class="tabs add-tabs">${[['links','Links'],['magnet','Magnet'],['torrent-file','Torrent file']].map(([mode,label])=>`<button data-action="add-${mode}" class="${active===mode?'active':''}">${label}</button>`).join('')}</nav>`;}
+function addTabs(active) {return `<nav class="tabs add-tabs">${[['links','Links'],['magnet','Magnet'],['torrent-file','Torrent file'],['batch','Batch Generator']].map(([mode,label])=>`<button data-action="add-${mode}" class="${active===mode?'active':''}">${label}</button>`).join('')}</nav>`;}
 function addOptions(httpOptions=false) {return `<section class="add-destination" aria-label="Download destination"><div class="add-destination-row"><div class="destination-summary"><span class="destination-symbol">${icon('folder')}</span><div><span class="destination-caption">Destination folder on phone</span><strong id="destination-name">${escapeText(state.addDestination?.name||state.snapshot.saveLocation||'Selected save folder')}</strong></div></div><div class="destination-actions">${button('Choose folder','choose-destination','folder')}${button('Use default','default-destination')}</div></div><div id="destination-folders" hidden></div><p id="destination-error" class="error" role="alert"></p></section><div class="add-start" role="radiogroup" aria-label="When to download"><label><input type="radio" name="add-start" value="now" aria-label="Start now" checked><span><strong>Start now</strong><small>Begin downloading</small></span></label><label><input type="radio" name="add-start" value="queue" aria-label="Queue (download later)"><span><strong>Queue</strong><small>Download later</small></span></label></div>${httpOptions?`<div class="add-submit-options"><label for="add-schedule-kind">Schedule (optional)<select id="add-schedule-kind"><option value="NONE">No schedule</option><option value="ONCE">Scheduled</option><option value="DAILY">Daily window</option></select></label><div id="add-schedule-once" hidden><label for="add-schedule-start">Start at<input id="add-schedule-start" type="datetime-local"></label><label for="add-schedule-end">Stop at (optional)<input id="add-schedule-end" type="datetime-local"></label></div><div id="add-schedule-daily" hidden><label>Resume at${timeControl('id="add-daily-start"','01:00','Resume at')}</label><label>Pause at${timeControl('id="add-daily-end"','07:00','Pause at')}</label></div><label>Individual speed limit (optional)<div class="limit-inputs"><input id="add-limit-value" type="text" inputmode="decimal" placeholder="Unlimited" aria-label="Individual speed limit"><select id="add-limit-unit" aria-label="Speed limit unit"><option>MB/s</option><option>KB/s</option></select></div></label></div>`:''}`;}
 async function loadDestinationFolders(id=null) {
   const area=$('#destination-folders');if(!area)return;area.hidden=false;
@@ -563,7 +563,79 @@ function readSubmissionOptions() {
   const limit=$('#add-limit-value').value.trim(),unit=$('#add-limit-unit').value;
   return {schedule,speedLimit:limit?{value:limit,unit}:null};
 }
+function showBatch(source='') {
+  state.addMode='batch';
+  state.addDestination=null;
+  state.destinationListing=null;
+  const content=addTabs('batch')+`<fieldset id="batch-fields">
+    <label>Source link<input id="batch-url" value="${escapeText(source)}" placeholder="https://example.com/Series.S01E01.mkv"></label>
+    ${button('Choose number','batch-inspect','search')}
+    <section id="batch-controls" hidden>
+      <label>Change number<select id="batch-offset"></select></label>
+      <p class="error" id="batch-warning"></p>
+      <div class="batch-range">${['From','To','Step'].map((key,i)=>`<label>${key}<input id="batch-${key.toLowerCase()}" inputmode="numeric" value="${[1,24,1][i]}"></label>`).join('')}</div>
+      <label>Skip numbers<input id="batch-exclude" placeholder="3, 5-7"></label>
+      <label>Filename pattern<input id="batch-pattern"></label><small id="batch-tokens"></small>
+      ${button('Generate preview','batch-generate','layers','primary')}
+    </section>
+    <section id="batch-review" hidden>${groupInput()}${addOptions()}
+      ${button('Update preview','batch-preview','refresh')}${button('Check links','batch-check','link')}
+      <div id="batch-rows"></div>
+    </section></fieldset><p role="status" id="batch-status"></p>`;
+  showModal('Batch Generator',content,'<button hidden data-action="batch-cancel">Cancel check</button><button hidden class="primary" data-action="batch-add">Add selected</button>');
+}
+function renderBatchRows(area,rows) {
+  area.innerHTML=rows.map(row=>`<div class="panel batch-row" data-index="${row.index}">
+    <label><input type="checkbox" ${row.selected?'checked':''}>${row.index}. ${escapeText(row.name)}</label>
+    <label>Link<input class="batch-link" value="${escapeText(row.url)}"></label>
+    <label>Custom filename<input class="batch-name" value="${escapeText(row.overrideName)}"></label>
+    <span class="error">${escapeText(row.error)}</span> <small>${escapeText(row.status)}</small>
+    ${button('Remove','batch-remove','delete','plain')}</div>`).join('');
+  area.querySelectorAll('.batch-row').forEach((el,i)=>{el.draft=rows[i];});
+}
+async function batchAction(action,control){
+  if(action==='batch-remove'){control.closest('.batch-row').remove();return;}
+  if(action==='batch-cancel')return api('batch/cancel',{});
+  const fields=$('#batch-fields'), area=$('#batch-rows'), message=$('#batch-status');
+  if(!fields||fields.disabled)return;
+  const value=key=>$('#batch-'+key).value;
+  const rows=Array.from(area.querySelectorAll('.batch-row'),el=>{
+    const url=el.querySelector('.batch-link').value;
+    return {index:el.draft.index,url,selected:el.querySelector('input[type=checkbox]').checked,
+      original:url===el.draft.url?el.draft.original:'',overrideName:el.querySelector('.batch-name').value};
+  });
+  const body={url:value('url'),offset:value('offset'),from:value('from'),to:value('to'),step:value('step'),
+    exclude:value('exclude'),pattern:value('pattern'),group:$('#group-name').value,
+    folder:state.addDestination?.id||'',start:document.querySelector('[name="add-start"]:checked').value==='now',rows};
+  const cancel=$('[data-action="batch-cancel"]'),add=$('[data-action="batch-add"]');
+  fields.disabled=true;add.disabled=true;cancel.hidden=action!=='batch-check';
+  message.textContent=action==='batch-check'?'Checking links on phone…':'Working…';
+  try{
+    const result=await api('batch/'+action.slice(6),body);
+    if(!fields.isConnected)return;
+    message.textContent='';
+    if(action==='batch-inspect'){
+      $('#batch-offset').innerHTML=result.parts.map(part=>`<option value="${part.offset}" ${part.offset===result.preferred?'selected':''}>${escapeText(part.label)}</option>`).join('');
+      $('#batch-warning').textContent=result.warning;
+      $('#batch-pattern').value=result.pattern;
+      $('#batch-tokens').textContent=result.tokens.join(' · ');
+      $('#batch-controls').hidden=false;
+    }else if(action==='batch-add'){
+      const drafts=new Map(rows.map(row=>[row.index,row]));
+      renderBatchRows(area,result.remaining.map(item=>({...drafts.get(item.index),...item})));
+      message.textContent=`${result.added} added · ${result.remaining.length} remaining`;
+      if(!result.remaining.length){$('#modal').close();toast(message.textContent);}
+      await refresh();
+    }else{
+      renderBatchRows(area,result.rows);
+      $('#batch-review').hidden=false;add.hidden=false;
+      if(result.cancelled)message.textContent='Check cancelled';
+    }
+  }catch(error){message.textContent=error.message;}
+  finally{fields.disabled=false;add.disabled=false;cancel.hidden=true;}
+}
 function showAdd(mode='links') {
+  if(mode==='batch')return showBatch($('#links')?.value||'');
   state.linkDraft=null;state.reviewScheduled=false;state.skipUndo=null;
   state.addMode=mode;state.addDestination=null;state.destinationListing=null;
   const form=mode==='links'?'<div class="links-label-row"><label for="links">Enter download links (one per line)</label>'+button('Paste','paste-links','clipboard')+'</div><textarea id="links" placeholder="https://example.com/file.zip"></textarea>'+groupInput()+addOptions(true)+'<div class="http-review-heading"><strong>Detected downloads</strong></div><div id="skip-result" role="status"></div><div id="http-review" role="status"></div><div id="submit-results" role="status"></div>':`${mode==='magnet'?'<label for="torrent-link">Enter magnet link or torrent URL</label><textarea id="torrent-link" placeholder="magnet:?xt=urn:btih:…"></textarea>':''}<div class="torrent-drop">${icon('file')}<strong>Drag and drop a .torrent file here</strong><span>or click to choose a file</span>${button('Choose .torrent file','choose-torrent')}<input id="torrent-upload" type="file" accept=".torrent,application/x-bittorrent" hidden></div><div class="banner"><span>Torrent files are processed on your phone.<br><small>Select content before downloading.</small></span></div><p id="torrent-error" class="error" role="alert"></p><div id="torrent-progress" role="status"></div>`;
@@ -853,6 +925,8 @@ function showGroups(id) {
   showModal('Download groups',content,g?cmd('Delete group · Keep files','delete'):cmd(state.selected.size?'Add to group':'Create group','assign'));
 }
 async function act(action,control=null) {
+  if(action.startsWith('batch-'))return batchAction(action,control);
+  if($('#batch-fields')?.disabled && (action==='close-modal'||action.startsWith('add-')))return;
   if(action==='fold-group'){
     const id=control.dataset.group;
     if(collapsedGroups.has(id))collapsedGroups.delete(id);else collapsedGroups.add(id);
@@ -1344,7 +1418,7 @@ async function pollApproval() {
 (async()=>{try{const info=await api('info',null,{signal:AbortSignal.timeout(8000)});state.device=info.device;state.cookieSession=info.authenticated;}catch(error){toast('Could not reach your phone');}if(authorized()){await refresh();const id=sessionStorage.getItem('sdm-folder-request');if(id)showFolderAccessWaiting({id});}else renderPairing();})();
 setInterval(async()=>{if(state.approval)await pollApproval();else await refresh();},1000);
 
-$('#modal').addEventListener('cancel',event=>{if(state.folderRequest){event.preventDefault();act('close-modal').catch(error=>toast(error.message));return;}if(state.removing||state.fileWorking||state.linkWorking||state.backupWorking||state.checksumWorking){event.preventDefault();return;}cancelBackupReview();cancelLinkReview();cancelBulkLinkReview();state.pendingRemoval=null;state.movePicker=null;cancelTorrentDraft();});
+$('#modal').addEventListener('cancel',event=>{if($('#batch-fields')?.disabled){event.preventDefault();return;}if(state.folderRequest){event.preventDefault();act('close-modal').catch(error=>toast(error.message));return;}if(state.removing||state.fileWorking||state.linkWorking||state.backupWorking||state.checksumWorking){event.preventDefault();return;}cancelBackupReview();cancelLinkReview();cancelBulkLinkReview();state.pendingRemoval=null;state.movePicker=null;cancelTorrentDraft();});
 setInterval(pollTorrent,1000);
 document.addEventListener('dragover',event=>{if(event.target.closest('.torrent-drop'))event.preventDefault();});
 document.addEventListener('drop',event=>{if(event.target.closest('.torrent-drop')){event.preventDefault();if(event.dataTransfer.files.length===1)resolveTorrent(event.dataTransfer.files[0]);else toast('Choose one torrent file');}});

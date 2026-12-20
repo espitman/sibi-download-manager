@@ -27,8 +27,7 @@ import com.espitman.sdm.domain.*
 import com.espitman.sdm.ui.theme.*
 
 @Composable
-internal fun GroupInput(value: String, hint: String, enabled: Boolean, suggestions: Boolean = true, icon: ImageVector = SdmIcons.Layers, change: (String) -> Unit) {
-    val groups by DownloadGroups.get(LocalContext.current).groups.collectAsState()
+internal fun GroupInput(value: String, hint: String, enabled: Boolean, icon: ImageVector = SdmIcons.Layers, change: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).background(SdmSurface, RoundedCornerShape(12.dp))
         .border(1.dp, SdmLine, RoundedCornerShape(12.dp)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(17.dp), tint = SdmGoldHigh)
@@ -39,16 +38,7 @@ internal fun GroupInput(value: String, hint: String, enabled: Boolean, suggestio
                 Box { if (value.isEmpty()) Text(hint, color = SdmMuted, fontSize = 13.sp); input() }
             })
     }
-    if (suggestions && groups.isNotEmpty()) {
-        Text("Recent groups", color = SdmMuted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 4.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val tree = remember(groups) { GroupTree(groups) }
-            tree.recent().forEach { group -> Text(tree.path(group), Modifier.background(SdmSurfaceAlt, RoundedCornerShape(9.dp))
-                .clickable(enabled) { change(tree.path(group)) }.padding(horizontal = 12.dp, vertical = 8.dp),
-                color = SdmGoldHigh, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-        }
-    }
+
 }
 
 @Composable
@@ -137,7 +127,7 @@ internal fun DownloadGroupsSheet(records: List<Download>, selected: Set<String>,
     val description = when {
         group != null -> "${tree.path(group)} · ${branch.size} files"
         selected.isNotEmpty() -> "Choose a group for ${selected.size} selected files."
-        else -> "Organize downloads without moving your files."
+        else -> "${groups.size} groups · ${groups.sumOf { it.members.count(byId::containsKey) }} files"
     }
     val back: (() -> Unit)? = when {
         page == "Move group" -> ({ page = "Edit group" })
@@ -145,146 +135,167 @@ internal fun DownloadGroupsSheet(records: List<Download>, selected: Set<String>,
         group != null -> ({ current = null })
         else -> null
     }
-    SettingsSheet(SdmIcons.Layers, if (group == null) "DOWNLOADS" else "DOWNLOAD GROUP",
-        title, description, close, true, onBack = back) {
-        Spacer(Modifier.height(14.dp))
-        if (group != null && page == "Group settings") {
-            GroupPreferences(group, tree, toast) { page = "Overview" }
-            return@SettingsSheet
-        }
-        if (group != null && page == "Group queue") {
-            QueuePreferences(group) { page = "Overview" }
-            return@SettingsSheet
-        }
-        val scroll = rememberScrollState()
-        LaunchedEffect(page, current) { scroll.scrollTo(0) }
-        Column(Modifier.heightIn(max = 532.dp).verticalScroll(scroll)) {
-            if (group == null) {
-                if (!overview || groups.isEmpty()) {
-                    GroupInput(name, "Group name", !busy, false) { name = it }
-                    SheetButton(if (selected.isEmpty()) "Create group" else "Add to group", true, Modifier.fillMaxWidth()) {
-                        submit("assign")
-                    }
-                } else {
-                    SheetButton("Create group", true, Modifier.fillMaxWidth()) { page = "Create group" }
-                    if (selected.isEmpty()) {
-                        GroupTreeList(tree, scroll, byId.keys, { current = it.id }) { g, parent ->
-                            submit("reparent", g.id, parent = parent)
-                        }
-                    } else {
-                        Spacer(Modifier.height(12.dp))
-                        GroupSection {
-                            tree.recent().forEachIndexed { index, g ->
-                                if (index > 0) GroupDivider()
-                                GroupLine(tree.path(g)) { submit("assign", text = tree.path(g)) }
-                            }
-                        }
-                    }
+    val host = rememberSdmSheetHost()
+    EdgeSheet(host.visible, { host.dismissThen(close) }, canDismiss = !busy) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 26.dp)) body@{
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (back != null) {
+                    Icon(SdmIcons.Back, "Back", Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
+                        .background(SdmSurfaceAlt).clickable(onClick = back).padding(10.dp), tint = SdmGoldHigh)
                 }
-            } else {
-                when (page) {
-                    "Overview" -> {
-                        if (tree.chain(group).size < GROUP_DEPTH) {
-                            GroupLabel("SUBGROUPS")
-                            GroupSection {
-                                tree.children(group.id).forEach { child ->
-                                    GroupLine(child.name, "${tree.members(child).count(byId::containsKey)} files") { current = child.id }
-                                    GroupDivider()
-                                }
-                                GroupLine("Add subgroup", icon = SdmIcons.Add) { page = "Add subgroup" }
-                            }
-                        }
-                        GroupLabel("MANAGE")
-                        GroupSection {
-                            if (members.isNotEmpty()) {
-                                GroupLine("Files & order", members.size.toString(), SdmIcons.Reorder) { page = "Manual order" }
-                                GroupDivider()
-                            }
-                            GroupLine("Group actions", icon = SdmIcons.DownloadAll) { page = "Group actions" }
-                            GroupDivider()
-                            GroupLine("Group queue", if (group.sequential) "Sequential" else "Up to ${group.parallel}",
-                                SdmIcons.Sort) { page = "Group queue" }
-                            GroupDivider()
-                            GroupLine("Group settings", icon = SdmIcons.Settings) { page = "Group settings" }
-                            GroupDivider()
-                            GroupLine("Edit group", icon = SdmIcons.Rename) { page = "Edit group" }
-                        }
-                    }
-                    "Add subgroup" -> {
-                        var child by remember { mutableStateOf("") }
-                        GroupInput(child, "Subgroup name", !busy, false) { child = it }
-                        SheetButton("Create subgroup", true, Modifier.fillMaxWidth()) { submit("child", text = child) }
-                    }
-                    "Move group" -> {
-                        if (tree.canMove(group, null)) GroupLine("Top level") { submit("reparent") }
-                        val parents = tree.ordered().filter { tree.canMove(group, it) }
-                        if (parents.isEmpty() && group.parent == null) Text("No eligible parent groups", color = SdmMuted)
-                        parents.forEach { target -> GroupLine(tree.path(target)) { submit("reparent", parent = target.id) } }
-                    }
-                    "Group actions" -> {
-                        GroupSection {
-                        GroupAction.entries.forEachIndexed { index, action ->
-                            if (index > 0) GroupDivider()
-                            val glyph = when (action) {
-                                GroupAction.PAUSE -> SdmIcons.Pause
-                                GroupAction.RESUME -> SdmIcons.Play
-                                GroupAction.RETRY -> SdmIcons.Refresh
-                                GroupAction.REFRESH -> SdmIcons.Link
-                            }
-                            val count = branch.count { action.eligible(it, settings.automaticRetry()) }
-                            GroupLine(action.label, "$count eligible", glyph, count > 0 && !busy) {
-                                if (!busy && count > 0) scope.launch {
-                                    busy = true
-                                    try {
-                                        val result = performGroupAction(context, action, tree.members(group))
-                                        if (action == GroupAction.REFRESH && result.accepted.isNotEmpty())
-                                            refresh(result.accepted.toSet())
-                                        else report = result
-                                    } finally { busy = false }
-                                }
-                            }
-                        }
-                        }
-                        if (busy) Text("Working…", color = SdmMuted)
-                        report?.let { result ->
-                            Text(result.message, fontSize = 12.sp, color = if (result.errors.isEmpty()) SdmGoldHigh else SdmDanger)
-                        }
-                    }
-                    "Manual order" -> members.forEachIndexed { index, file ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${index + 1}", color = SdmGoldHigh, modifier = Modifier.width(26.dp))
-                            Text(file.fileName, Modifier.weight(1f), fontSize = 12.sp, color = SdmText,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            listOf(-1, 1).forEach { delta ->
-                                val enabled = index + delta in members.indices
-                                Icon(SdmIcons.Chevron, if (delta < 0) "Move up" else "Move down",
-                                    Modifier.size(38.dp).clickable(enabled) { attempt {
-                                        store.edit(group.id) { row ->
-                                            val ids = row.members.filter(byId::containsKey).toMutableList()
-                                            java.util.Collections.swap(ids, index, index + delta)
-                                            row.copy(members = ids)
-                                        }
-                                    } }.padding(10.dp).rotate(delta * 90f), tint = if (enabled) SdmGoldHigh else SdmLine)
-                            }
-                            Icon(SdmIcons.Close, "Remove from group", Modifier.size(38.dp).clickable {
-                                attempt { store.edit(group.id) { it.copy(members = it.members - file.id) } }
-                            }.padding(11.dp), tint = SdmMuted)
-                        }
-                    }
-                    "Edit group" -> {
-                        GroupLine("Move group", icon = SdmIcons.Reorder) { page = "Move group" }
-                        GroupInput(name, "Group name", true, false) { name = it }
-                        SheetButton("Save name", true, Modifier.fillMaxWidth()) {
-                            submit("rename")
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        SheetButton("Delete group · Keep files", false, Modifier.fillMaxWidth(), true) {
-                            attempt { store.delete(group.id); close() }
-                        }
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                    Text(description, color = SdmMuted, fontSize = 12.sp, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                }
+                if (overview && group == null && groups.isNotEmpty()) {
+                    Row(Modifier.clip(RoundedCornerShape(12.dp)).background(SdmGold)
+                        .clickable { page = "Create group" }.padding(horizontal = 13.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(SdmIcons.Add, null, Modifier.size(17.dp), tint = androidx.compose.ui.graphics.Color.Black)
+                        Text("New group", color = androidx.compose.ui.graphics.Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
-            if (error.isNotEmpty()) Text(error, color = SdmDanger, fontSize = 12.sp)
+            Spacer(Modifier.height(14.dp))
+            if (group != null && page == "Group settings") {
+                GroupPreferences(group, tree, toast) { page = "Overview" }
+                return@body
+            }
+            if (group != null && page == "Group queue") {
+                QueuePreferences(group) { page = "Overview" }
+                return@body
+            }
+            val scroll = rememberScrollState()
+            LaunchedEffect(page, current) { scroll.scrollTo(0) }
+            Column(Modifier.heightIn(max = 532.dp).verticalScroll(scroll)) {
+                if (group == null) {
+                    if (!overview || groups.isEmpty()) {
+                        GroupInput(name, "Group name", !busy) { name = it }
+                        SheetButton(if (selected.isEmpty()) "Create group" else "Add to group", true, Modifier.fillMaxWidth()) {
+                            submit("assign")
+                        }
+                    } else {
+                        if (selected.isEmpty()) {
+                            GroupTreeList(tree, scroll, byId.keys, { current = it.id }) { g, parent ->
+                                submit("reparent", g.id, parent = parent)
+                            }
+                        } else {
+                            Spacer(Modifier.height(12.dp))
+                            GroupSection {
+                                tree.recent().forEachIndexed { index, g ->
+                                    if (index > 0) GroupDivider()
+                                    GroupLine(tree.path(g)) { submit("assign", text = tree.path(g)) }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    when (page) {
+                        "Overview" -> {
+                            if (tree.chain(group).size < GROUP_DEPTH) {
+                                GroupLabel("SUBGROUPS")
+                                GroupSection {
+                                    tree.children(group.id).forEach { child ->
+                                        GroupLine(child.name, "${tree.members(child).count(byId::containsKey)} files") { current = child.id }
+                                        GroupDivider()
+                                    }
+                                    GroupLine("Add subgroup", icon = SdmIcons.Add) { page = "Add subgroup" }
+                                }
+                            }
+                            GroupLabel("MANAGE")
+                            GroupSection {
+                                if (members.isNotEmpty()) {
+                                    GroupLine("Files & order", members.size.toString(), SdmIcons.Reorder) { page = "Manual order" }
+                                    GroupDivider()
+                                }
+                                GroupLine("Group actions", icon = SdmIcons.DownloadAll) { page = "Group actions" }
+                                GroupDivider()
+                                GroupLine("Group queue", if (group.sequential) "Sequential" else "Up to ${group.parallel}",
+                                    SdmIcons.Sort) { page = "Group queue" }
+                                GroupDivider()
+                                GroupLine("Group settings", icon = SdmIcons.Settings) { page = "Group settings" }
+                                GroupDivider()
+                                GroupLine("Edit group", icon = SdmIcons.Rename) { page = "Edit group" }
+                            }
+                        }
+                        "Add subgroup" -> {
+                            var child by remember { mutableStateOf("") }
+                            GroupInput(child, "Subgroup name", !busy) { child = it }
+                            SheetButton("Create subgroup", true, Modifier.fillMaxWidth()) { submit("child", text = child) }
+                        }
+                        "Move group" -> {
+                            if (tree.canMove(group, null)) GroupLine("Top level") { submit("reparent") }
+                            val parents = tree.ordered().filter { tree.canMove(group, it) }
+                            if (parents.isEmpty() && group.parent == null) Text("No eligible parent groups", color = SdmMuted)
+                            parents.forEach { target -> GroupLine(tree.path(target)) { submit("reparent", parent = target.id) } }
+                        }
+                        "Group actions" -> {
+                            GroupSection {
+                            GroupAction.entries.forEachIndexed { index, action ->
+                                if (index > 0) GroupDivider()
+                                val glyph = when (action) {
+                                    GroupAction.PAUSE -> SdmIcons.Pause
+                                    GroupAction.RESUME -> SdmIcons.Play
+                                    GroupAction.RETRY -> SdmIcons.Refresh
+                                    GroupAction.REFRESH -> SdmIcons.Link
+                                }
+                                val count = branch.count { action.eligible(it, settings.automaticRetry()) }
+                                GroupLine(action.label, "$count eligible", glyph, count > 0 && !busy) {
+                                    if (!busy && count > 0) scope.launch {
+                                        busy = true
+                                        try {
+                                            val result = performGroupAction(context, action, tree.members(group))
+                                            if (action == GroupAction.REFRESH && result.accepted.isNotEmpty())
+                                                refresh(result.accepted.toSet())
+                                            else report = result
+                                        } finally { busy = false }
+                                    }
+                                }
+                            }
+                            }
+                            if (busy) Text("Working…", color = SdmMuted)
+                            report?.let { result ->
+                                Text(result.message, fontSize = 12.sp, color = if (result.errors.isEmpty()) SdmGoldHigh else SdmDanger)
+                            }
+                        }
+                        "Manual order" -> members.forEachIndexed { index, file ->
+                            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("${index + 1}", color = SdmGoldHigh, modifier = Modifier.width(26.dp))
+                                Text(file.fileName, Modifier.weight(1f), fontSize = 12.sp, color = SdmText,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                listOf(-1, 1).forEach { delta ->
+                                    val enabled = index + delta in members.indices
+                                    Icon(SdmIcons.Chevron, if (delta < 0) "Move up" else "Move down",
+                                        Modifier.size(38.dp).clickable(enabled) { attempt {
+                                            store.edit(group.id) { row ->
+                                                val ids = row.members.filter(byId::containsKey).toMutableList()
+                                                java.util.Collections.swap(ids, index, index + delta)
+                                                row.copy(members = ids)
+                                            }
+                                        } }.padding(10.dp).rotate(delta * 90f), tint = if (enabled) SdmGoldHigh else SdmLine)
+                                }
+                                Icon(SdmIcons.Close, "Remove from group", Modifier.size(38.dp).clickable {
+                                    attempt { store.edit(group.id) { it.copy(members = it.members - file.id) } }
+                                }.padding(11.dp), tint = SdmMuted)
+                            }
+                        }
+                        "Edit group" -> {
+                            GroupLine("Move group", icon = SdmIcons.Reorder) { page = "Move group" }
+                            GroupInput(name, "Group name", true) { name = it }
+                            SheetButton("Save name", true, Modifier.fillMaxWidth()) {
+                                submit("rename")
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            SheetButton("Delete group · Keep files", false, Modifier.fillMaxWidth(), true) {
+                                attempt { store.delete(group.id); close() }
+                            }
+                        }
+                    }
+                }
+                if (error.isNotEmpty()) Text(error, color = SdmDanger, fontSize = 12.sp)
+            }
         }
     }
 }
@@ -371,7 +382,7 @@ private fun ColumnScope.GroupPreferences(group: DownloadGroup, tree: GroupTree, 
             if (!inheritSpeed) {
                 Column(Modifier.padding(14.dp)) {
                     Text("Shared speed limit · MB/s", color = SdmText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    GroupInput(speed, "Unlimited", !busy, false, icon = SdmIcons.Gauge) { speed = it }
+                    GroupInput(speed, "Unlimited", !busy, icon = SdmIcons.Gauge) { speed = it }
                     Text("Shared across active downloads in this group.", fontSize = 11.sp, color = SdmMuted)
                 }
             }

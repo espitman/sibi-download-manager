@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,7 +38,8 @@ import com.espitman.sdm.ui.theme.*
 import kotlinx.coroutines.*
 
 @Composable
-internal fun TorrentAddSheet(initialLink: String, onDismiss: () -> Unit, onToast: (String) -> Unit, requestContext: com.espitman.sdm.network.ScopedRequestContext? = null) {
+internal fun ColumnScope.TorrentTab(initialLink: String, onDismiss: () -> Unit, onToast: (String) -> Unit,
+    requestContext: com.espitman.sdm.network.ScopedRequestContext?, active: Boolean, onBusy: (Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var link by remember { mutableStateOf(initialLink.takeUnless { it.startsWith("content:") }.orEmpty()) }
@@ -92,31 +94,63 @@ internal fun TorrentAddSheet(initialLink: String, onDismiss: () -> Unit, onToast
         } }
         if (startNow) notifications.prepareForForegroundTransfer(submit) else submit()
     }
-    SettingsSheet(SdmIcons.Download, "TORRENT & MAGNET", if (contents == null) "Add torrent" else "Torrent contents",
-        if (contents == null) "Select files before downloading." else contents!!.name,
-        { work?.cancel(); onDismiss() }, true) {
-        Column(Modifier.heightIn(max = 470.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (contents == null) {
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TorrentButton("Link / Magnet", !fileMode, Modifier.weight(1f), !busy) { fileMode = false }
-                    TorrentButton("Torrent file", fileMode, Modifier.weight(1f), !busy) { fileMode = true }
+    if (!active) return
+    SideEffect { onBusy(busy) }
+    if (fileMode && contents == null) {
+        Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp).padding(bottom = 26.dp),
+            contentAlignment = Alignment.Center) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                val shape = RoundedCornerShape(22.dp)
+                Box(Modifier.size(76.dp).background(sdmColor(0xFF211F16, 0xFFF2EAD2), shape)
+                    .border(1.dp, SdmGold.copy(alpha = .32f), shape), contentAlignment = Alignment.Center) {
+                    Icon(SdmIcons.File, null, Modifier.size(36.dp), tint = SdmGoldHigh)
                 }
-                if (fileMode) TorrentButton("Pick .torrent file", false, Modifier.fillMaxWidth(), !busy) {
-                    picker.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*"))
-                } else BasicTextField(link, { link = it; error = null }, enabled = !busy,
+                Text("Open a torrent", Modifier.padding(top = 20.dp), color = SdmText,
+                    fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+                Text("Select a .torrent file from your device, then choose which files to download.",
+                    Modifier.padding(top = 8.dp).widthIn(max = 255.dp), textAlign = TextAlign.Center,
+                    color = SdmMuted, fontSize = 13.sp, lineHeight = 19.sp)
+                Spacer(Modifier.height(24.dp))
+                if (busy) {
+                    TorrentButton("Cancel", false, Modifier.width(206.dp)) { work?.cancel() }
+                } else {
+                    Button(onClick = { picker.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*")) },
+                        shape = RoundedCornerShape(15.dp), modifier = Modifier.height(48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = SdmGold,
+                            contentColor = androidx.compose.ui.graphics.Color(0xFF080808))) {
+                        Icon(SdmIcons.FolderPlain, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Choose torrent file", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                error?.let { Text(it, color = SdmDanger, fontSize = 12.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 12.dp)) }
+            }
+        }
+        return
+    }
+    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+        .padding(start = 16.dp, end = 16.dp, bottom = 26.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (contents == null) {
+                BasicTextField(link, { link = it; error = null }, enabled = !busy,
                     textStyle = androidx.compose.ui.text.TextStyle(color = SdmText, fontSize = 12.sp), cursorBrush = SolidColor(SdmGold),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp, max = 140.dp).background(SdmBackground, RoundedCornerShape(14.dp))
                         .border(1.dp, SdmLine, RoundedCornerShape(14.dp)).padding(14.dp),
                     decorationBox = { inner -> Box { if (link.isBlank()) Text("magnet:?xt=urn:btih:…", color = SdmMuted, fontSize = 12.sp); inner() } })
-                if (requestContext != null && !fileMode) {
+                if (requestContext != null) {
                     TorrentChoice("Use this browser session", useBrowser, !busy) { useBrowser = !useBrowser }
                     Text("Used only to read the torrent file. Browser sessions are never sent to peers or trackers.", color = SdmMuted, fontSize = 11.sp)
                 }
-                if (!fileMode) TorrentButton(if (busy) "Resolving metadata…" else "Resolve metadata", true, Modifier.fillMaxWidth(), !busy && link.isNotBlank()) {
+                TorrentButton(if (busy) "Resolving metadata…" else "Resolve metadata", true, Modifier.fillMaxWidth(), !busy && link.isNotBlank()) {
                     run { resolved(TorrentResolver.link(context, link, requestContext?.takeIf { useBrowser })) }
                 }
             } else {
                 val value = contents!!
+                Text(value.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                TorrentButton("Choose another torrent", false, Modifier.fillMaxWidth(), !busy) {
+                    contents = null; selected = emptySet(); fileMode = true; error = null
+                }
                 Text("${value.files.size} files · ${formatBytes(value.files.sumOf { it.size })}", color = SdmMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
                 TorrentChoice("Select all", selected.size == value.files.size, !busy) {
                     selected = if (selected.size == value.files.size) emptySet() else value.files.map { it.index }.toSet()
@@ -145,7 +179,6 @@ internal fun TorrentAddSheet(initialLink: String, onDismiss: () -> Unit, onToast
             }
             error?.let { Text(it, color = SdmDanger, fontSize = 12.sp) }
             if (busy) TorrentButton("Cancel", false, Modifier.fillMaxWidth()) { work?.cancel() }
-        }
     }
 }
 

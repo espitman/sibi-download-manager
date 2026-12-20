@@ -33,6 +33,7 @@ class WebRouter(
             request.method in setOf("GET", "HEAD") -> 0
             public -> 4096
             path == "/api/torrent/upload" -> LanHttpServer.MAX_BODY_BYTES
+            path.startsWith("/api/batch/") -> 4 * 1024 * 1024
             path == "/api/backup/review" -> 5 * 1024 * 1024
             else -> 256 * 1024
         }
@@ -106,7 +107,7 @@ class WebRouter(
     companion object {
         fun body(request: LanHttpServer.Request): JSONObject {
             require(request.headers["content-type"]?.substringBefore(';')?.trim() == "application/json") { "JSON content type required" }
-            require(request.body.size <= 256 * 1024) { "JSON body too large" }
+            require(request.body.size <= (if (request.path.startsWith("/api/batch/")) 4 * 1024 * 1024 else 256 * 1024)) { "JSON body too large" }
             return JSONObject(request.body.toString(Charsets.UTF_8))
         }
         fun json(status: Int = 200, value: JSONObject): LanHttpServer.Response =

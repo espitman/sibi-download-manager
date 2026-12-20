@@ -127,6 +127,9 @@ class DocumentsContractTreeAccess(
         }
     }
 
+    internal fun childNames(tree: String, parent: String?): Set<String> =
+        queryChildNames(directoryUri(android.net.Uri.parse(tree), parent))
+
     private fun directoryUri(tree: android.net.Uri, parentDocumentUri: String?): android.net.Uri {
         val rootId = DocumentsContract.getTreeDocumentId(tree)
         if (parentDocumentUri == null) return DocumentsContract.buildDocumentUriUsingTree(tree, rootId)

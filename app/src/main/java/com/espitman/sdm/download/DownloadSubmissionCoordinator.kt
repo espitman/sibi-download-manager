@@ -69,7 +69,7 @@ class DownloadSubmissionCoordinator(
 
     private data class SubmissionKey(
         val url: String, val startNow: Boolean, val schedule: DownloadSchedule?, val limit: Long?,
-        val groupName: String, val held: Boolean, val allocator: Identity, val session: Identity, val approvedCopyIds: Set<String>,
+        val groupName: String, val requestedName: String?, val held: Boolean, val allocator: Identity, val session: Identity, val approvedCopyIds: Set<String>,
     )
 
     private val inFlightSubmissions = mutableMapOf<SubmissionKey, Deferred<SubmissionResult>>()
@@ -84,8 +84,11 @@ class DownloadSubmissionCoordinator(
         speedLimitBytesPerSecond: Long? = null,
         approvedCopyIds: Set<String> = emptySet(),
         groupName: String = "",
+        requestedName: String? = null,
     ): SubmissionResult {
         require(speedLimitBytesPerSecond == null || speedLimitBytesPerSecond > 0) { "Enter a positive speed limit" }
+        if (requestedName != null && !com.espitman.sdm.domain.BatchGenerator.safeName(requestedName))
+            return SubmissionResult.Failure("Invalid filename or path")
         val trimmedUrl = url.trim()
         val validatedUrl = when (val validation = DownloadUrl.validate(trimmedUrl)) {
             is DownloadUrlResult.Valid -> validation.url
@@ -95,7 +98,7 @@ class DownloadSubmissionCoordinator(
         }
 
         val dedupeKey = SubmissionKey(validatedUrl, startNow, schedule, speedLimitBytesPerSecond,
-            groupName.trim(), deferUntilResumed, Identity(destinationAllocatorOverride), Identity(requestContext), approvedCopyIds.toSet())
+            groupName.trim(), requestedName, deferUntilResumed, Identity(destinationAllocatorOverride), Identity(requestContext), approvedCopyIds.toSet())
         return coroutineScope {
             var myDeferred: Deferred<SubmissionResult>? = null
             var isLeader = false
@@ -107,7 +110,7 @@ class DownloadSubmissionCoordinator(
                     isLeader = false
                 } else {
                     val newDeferred = async {
-                        performSubmission(validatedUrl, requestContext, schedule, deferUntilResumed, destinationAllocatorOverride, speedLimitBytesPerSecond, dedupeKey.approvedCopyIds, dedupeKey.groupName)
+                        performSubmission(validatedUrl, requestContext, schedule, deferUntilResumed, destinationAllocatorOverride, speedLimitBytesPerSecond, dedupeKey.approvedCopyIds, dedupeKey.groupName, requestedName)
                     }
                     inFlightSubmissions[dedupeKey] = newDeferred
                     myDeferred = newDeferred
@@ -136,10 +139,13 @@ class DownloadSubmissionCoordinator(
         speedLimitBytesPerSecond: Long?,
         approvedCopyIds: Set<String>,
         groupName: String,
+        requestedName: String?,
     ): SubmissionResult {
         // 1. Retrieve metadata
         val metadataResult = try {
-            metadataRetriever.retrieve(validatedUrl, requestContext)
+            if (requestedName != null && requestContext == null && metadataRetriever is com.espitman.sdm.network.HttpDownloadMetadataRetriever)
+                metadataRetriever.rangeMetadata(validatedUrl)
+            else metadataRetriever.retrieve(validatedUrl, requestContext)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (e: Throwable) {
@@ -183,9 +189,10 @@ class DownloadSubmissionCoordinator(
                     val saved = if (destinationAllocatorOverride == null && prepared != null &&
                         (prepared.first.folder != null || prepared.second.isNotEmpty()))
                         requireNotNull(groupFolder)(prepared.first.folder, prepared.first.folderLabel, prepared.second) else null
-                    (destinationAllocatorOverride ?: saved ?: destinationAllocator).allocate(metadata.suggestedFilename, metadata.contentType)
+                    (destinationAllocatorOverride ?: saved ?: destinationAllocator).allocate(requestedName ?: metadata.suggestedFilename, metadata.contentType)
                 }
                 reservedTempFile = allocated.partFile
+                require(requestedName == null || allocated.fileName == requestedName) { "Filename already used. Change the name and retry." }
 
                 val now = clock.currentTimeMillis()
                 val downloadId = idFactory.createId()

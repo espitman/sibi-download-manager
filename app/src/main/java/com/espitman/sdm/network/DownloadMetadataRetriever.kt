@@ -7,6 +7,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resumeWithException
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -79,14 +81,31 @@ class HttpDownloadMetadataRetriever(
         }
     }
 
-    private fun executeGetFallback(
+    /** A single ranged GET avoids drawing conclusions from a rejected HEAD. */
+    internal suspend fun rangeMetadata(url: String): DownloadMetadataResult = withContext(ioDispatcher) {
+        require(DownloadUrl.validate(url) is DownloadUrlResult.Valid)
+        executeGetFallback(url, null, null)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private suspend fun awaitResponse(call: okhttp3.Call): Response = suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : okhttp3.Callback {
+            override fun onFailure(call: okhttp3.Call, e: IOException) = continuation.resumeWithException(e)
+            override fun onResponse(call: okhttp3.Call, response: Response) {
+                continuation.resume(response) { response.close() }
+            }
+        })
+    }
+
+    private suspend fun executeGetFallback(
         validatedUrl: String,
-        fallbackFromHead: HopStep.Terminal,
+        fallbackFromHead: HopStep.Terminal?,
         requestContext: ScopedRequestContext?,
     ): DownloadMetadataResult {
         // Error-page headers describe the denial, not the downloadable file.
-        val usableHead = fallbackFromHead.takeIf { it.statusCode in 200..299 }
-        val getStep = executeHopChain(validatedUrl, method = "GET", requestContext)
+        val usableHead = fallbackFromHead?.takeIf { it.statusCode in 200..299 }
+        val getStep = executeHopChain(validatedUrl, method = "GET", requestContext, cancellable = fallbackFromHead == null)
         return when (getStep) {
             is HopStep.NetworkFailure -> getStep.failure
             is HopStep.RedirectFailure -> getStep.failure
@@ -115,10 +134,11 @@ class HttpDownloadMetadataRetriever(
         }
     }
 
-    private fun executeHopChain(
+    private suspend fun executeHopChain(
         initialUrl: String,
         method: String,
         requestContext: ScopedRequestContext?,
+        cancellable: Boolean = false,
     ): HopStep {
         var currentUrl = initialUrl
         var currentMethod = method
@@ -142,7 +162,7 @@ class HttpDownloadMetadataRetriever(
 
             val call = client.newCall(request)
             val response: Response = try {
-                call.execute()
+                if (cancellable) awaitResponse(call) else call.execute()
             } catch (e: IOException) {
                 return HopStep.NetworkFailure(
                     DownloadMetadataResult.Failure.NetworkError(

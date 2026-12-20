@@ -22,6 +22,7 @@ class WebAppBridge(context: Context) {
     private val speeds = RecentTransferSpeedTracker()
     private val torrents = WebTorrentDrafts()
     private val folders = WebFolders(this.context)
+    private val batch = com.espitman.sdm.data.BatchCommands(this.context)
     private val storageSettings = WebStorageSettings(this.context, folders)
     private val backups = WebBackups(this.context)
     private val linkRefresh = WebLinkRefresh(this.context)
@@ -30,7 +31,7 @@ class WebAppBridge(context: Context) {
     private val moveRecovery = kotlinx.coroutines.sync.Mutex()
     private var movesRecovered = false
     fun expireDrafts() { val approved = WebPanelRuntime.access.browsers.value.map { it.id }.toSet(); torrents.expire(approved); folders.expire(approved); linkRefresh.expire(approved); bulkLinkRefresh.expire(approved); backups.expire(approved); WebPanelRuntime.folderAccess.expire(); WebPanelRuntime.fileHandoff.expire() }
-    fun close() = torrents.close()
+    fun close() { batch.close(); torrents.close() }
     fun handle(request: LanHttpServer.Request, browser: WebAccess.Browser): LanHttpServer.Response = runBlocking(Dispatchers.IO) {
         repository.awaitInitialized()
         moveRecovery.withLock {
@@ -39,6 +40,8 @@ class WebAppBridge(context: Context) {
                 movesRecovered = true
             }
         }
+        if (request.method == "POST" && request.path in setOf("/api/batch/inspect", "/api/batch/generate",
+            "/api/batch/preview", "/api/batch/check", "/api/batch/cancel")) return@runBlocking handleBatch(request, browser)
         // Read-only previews must not evict idempotency keys of actual commands.
         if (request.method == "POST" && request.path in setOf("/api/files/view", "/api/view", "/api/schedule/preview", "/api/downloads/removal-preview")) {
             val body = WebRouter.body(request)
@@ -65,6 +68,13 @@ class WebAppBridge(context: Context) {
             }
         } else dispatch(request, browser)
     }
+    private suspend fun handleBatch(request: LanHttpServer.Request, browser: WebAccess.Browser) =
+        WebRouter.json(value = batch.perform(browser.id, request.path.substringAfterLast('/'), WebRouter.body(request)) { id ->
+            val folder = folders.resolve(browser.id, id)
+            com.espitman.sdm.download.BatchDestination(folders.allocator(browser.id, id), folder.tree,
+                folder.document?.toString(), folder.file)
+        })
+
     private suspend fun dispatch(request: LanHttpServer.Request, browser: WebAccess.Browser): LanHttpServer.Response {
         return when {
             request.method == "GET" && request.path == "/api/queue/storage" -> {
@@ -335,6 +345,7 @@ class WebAppBridge(context: Context) {
                     com.espitman.sdm.storage.ContentResolverCompletedFileProbe(context),
                 ))
             }
+            request.method == "POST" && request.path == "/api/batch/add" -> handleBatch(request, browser)
             request.method == "POST" && request.path == "/api/groups" ->
                 WebRouter.json(value = com.espitman.sdm.data.GroupCommands(context).perform(WebRouter.body(request)))
             request.method == "POST" && request.path == "/api/downloads/add" -> {

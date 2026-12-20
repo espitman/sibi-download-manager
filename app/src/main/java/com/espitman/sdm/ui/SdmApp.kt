@@ -6,6 +6,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.ui.draw.drawWithContent
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -286,19 +291,19 @@ fun SdmApp(
         RefreshDownloadLinksSheet(listOf(repairTarget), { browserRepairRequest = null; browserRepairTarget = null; browserSignInUrl = null },
             { toastMessage = it; toastSequence++ }, initialUrl = repairRequest.url, browserContext = repairRequest.requestContext)
     }
-    torrentLink?.let { initial -> TorrentAddSheet(initial, { torrentLink = null; browserDownloadRequest = null }, { toastMessage = it; toastSequence++ }, browserDownloadRequest?.requestContext) }
-    if (showAddDownload) {
+    if (showAddDownload || torrentLink != null) {
         AddDownloadSheet(
+            initialTorrent = torrentLink,
             onViewDownload = { id ->
                 destination = Destination.Downloads
                 selectedDownloadId = id
             },
             onDismiss = {
                 showAddDownload = false
+                torrentLink = null
                 browserDownloadRequest = null
             },
             initialUrl = browserDownloadRequest?.url.orEmpty(),
-            onTorrentRequested = { torrentLink = it; showAddDownload = false; browserDownloadRequest = null },
             suggestedFileName = browserDownloadRequest?.suggestedFileName,
             requestContext = browserDownloadRequest?.requestContext,
             onToast = { toastMessage = it; toastSequence++ },
@@ -447,11 +452,39 @@ internal fun BottomNavigation(selected: Destination, onSelect: (Destination) -> 
                 }
             }
         }
+        val addPress = remember { MutableInteractionSource() }
+        val wave = remember { Animatable(0f) }
+        LaunchedEffect(addPress) {
+            addPress.interactions.collectLatest { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> {
+                        wave.snapTo(.12f)
+                        wave.animateTo(1f, tween(190))
+                    }
+                    is PressInteraction.Release -> {
+                        if (wave.value < 1f) wave.animateTo(1f, tween(110))
+                        wave.animateTo(2f, tween(210))
+                    }
+                    is PressInteraction.Cancel -> wave.snapTo(0f)
+                }
+            }
+        }
         Column(
-            Modifier.align(Alignment.TopCenter).offset(y = 10.dp).width(84.dp).clickable { onSelect(Destination.Add) },
+            Modifier.align(Alignment.TopCenter).offset(y = 10.dp).width(84.dp)
+                .clickable(interactionSource = addPress, indication = null) { onSelect(Destination.Add) },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.size(64.dp).background(SdmGold, CircleShape).border(4.dp, SdmBackground, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(64.dp).background(SdmBackground, CircleShape).padding(4.dp).clip(CircleShape).background(SdmGold)
+                .drawWithContent {
+                    val t = wave.value
+                    if (t > 0f && t < 2f) {
+                        val radius = size.minDimension / 2 * t.coerceAtMost(1f)
+                        val opacity = (2f - t).coerceAtMost(1f)
+                        drawCircle(Color.Black.copy(alpha = .30f * opacity), radius)
+                    }
+                    drawContent()
+                },
+                contentAlignment = Alignment.Center) {
                 Icon(SdmIcons.Add, contentDescription = "Add download", tint = Color(0xFF080808), modifier = Modifier.size(27.dp))
             }
             Text("Add", color = SdmGoldHigh, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 5.dp))

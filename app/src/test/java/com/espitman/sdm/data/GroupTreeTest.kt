@@ -15,6 +15,17 @@ class GroupTreeTest {
         state=DownloadState.DOWNLOADING, totalBytes=100, downloadedBytes=50)
     private val b = a.copy(id="b", totalBytes=900, downloadedBytes=150)
 
+    @Test fun pickerCreatesPathsAndRejectsDuplicatesAndExcessDepth() {
+        val show = store.createForPicker("root", "Berlin")
+        val id = store.named(show)!!.id
+        val season = store.createForPicker(id, "s01")
+        assertEquals("Series › Berlin › s01", season)
+        assertThrows(IllegalArgumentException::class.java) { store.createForPicker(id, "S01") }
+        assertThrows(IllegalArgumentException::class.java) { store.createForPicker(store.named(season)!!.id, "episode") }
+        assertThrows(IllegalArgumentException::class.java) { store.createForPicker(null, "invalid › path") }
+        assertEquals("Movies", store.createForPicker(null, " Movies "))
+    }
+
     @Test fun upgradePathsAndRecency() {
         val one = store.assign(path, listOf("a"))
         val two = store.assign("Series › Dark › Season 1", listOf("b"))

@@ -86,6 +86,15 @@ class DownloadGroups internal constructor(initial: String, private val persist: 
         require(it.length in 1..64 && it.none(Char::isISOControl)) { "Enter a group name of 1–64 characters" }
     }
 
+    @Synchronized internal fun createForPicker(parent: String?, name: String): String {
+        val tree = GroupTree(groups.value)
+        val label = checked(name)
+        require(tree.children(parent).none { it.name.equals(label, true) }) { "This group already exists" }
+        val prefix = parent?.let { tree.path(tree.get(it)) + GROUP_SEPARATOR }.orEmpty()
+        assign(prefix + label, emptyList())
+        return prefix + label
+    }
+
     @Synchronized fun assign(name: String, ids: List<String>): DownloadGroup {
         val parts = name.split('›').map(::checked)
         require(parts.size <= GROUP_DEPTH) { "Groups can have up to three levels" }

@@ -4,8 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -18,10 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -42,9 +39,6 @@ import com.espitman.sdm.network.BrowserRequestContextRegistry
 import com.espitman.sdm.download.DownloadSubmissionCoordinator
 import com.espitman.sdm.notification.NotificationPermissionHandoff
 import com.espitman.sdm.notification.rememberTransferNotificationPermissionPreparer
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import com.espitman.sdm.ui.theme.*
 import com.espitman.sdm.network.ScopedRequestContext
 import kotlinx.coroutines.launch
@@ -57,7 +51,7 @@ internal fun AddDownloadSheet(
     initialUrl: String = "",
     suggestedFileName: String? = null,
     requestContext: ScopedRequestContext? = null,
-    onTorrentRequested: (String) -> Unit = {},
+    initialTorrent: String? = null,
     onToast: (String) -> Unit = {},
     coordinator: DownloadSubmissionCoordinator = AppRepositories.submissionCoordinator(LocalContext.current),
 ) {
@@ -150,13 +144,16 @@ internal fun AddDownloadSheet(
     }
     val fileType = if (singleUrl == null) "LINKS" else fileName.substringAfterLast('.', "FILE").uppercase().take(5)
     val sheetHost = rememberSdmSheetHost()
-    val motion = rememberSdmSheetMotion(sheetHost.visible)
-    var panelHeight by remember { mutableIntStateOf(0) }
-    val extraTravel = with(LocalDensity.current) { 24.dp.toPx() }
     val scope = rememberCoroutineScope()
+    var tab by rememberSaveable(initialTorrent) { mutableIntStateOf(if (initialTorrent == null) 0 else 1) }
+    var torrentSource by remember(initialTorrent) { mutableStateOf(initialTorrent ?: "".takeIf { tab == 1 }) }
+    var batchVisited by remember { mutableStateOf(tab == 2) }
+    var tabBusy by remember { mutableStateOf(false) }
     val dismissAnimated: () -> Unit = {
-        submissionJob?.cancel()
-        sheetHost.dismissThen(onDismiss)
+        if (!tabBusy) {
+            submissionJob?.cancel()
+            sheetHost.dismissThen(onDismiss)
+        }
     }
     fun applyUrl(value: String, preserveCopies: Boolean = false) {
         if (isSubmitting) return
@@ -222,7 +219,11 @@ internal fun AddDownloadSheet(
     }
     fun submit(startNow: Boolean) {
         if (isSubmitting) return
-        if (url.trim().startsWith("magnet:", true) || android.net.Uri.parse(url.trim()).path?.endsWith(".torrent", true) == true) { onTorrentRequested(url.trim()); return }
+        if (url.trim().startsWith("magnet:", true) || android.net.Uri.parse(url.trim()).path?.endsWith(".torrent", true) == true) {
+            torrentSource = url.trim()
+            tab = 1
+            return
+        }
         val links = parseDownloadLinks(url)
         if (links.urls.isEmpty()) {
             urlError = if (url.isBlank()) DownloadUrl.errorMessage(com.espitman.sdm.domain.DownloadUrlError.EMPTY)
@@ -260,178 +261,186 @@ internal fun AddDownloadSheet(
             isSubmitting = false
         }
     }
-    Dialog(onDismissRequest = dismissAnimated, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val view = LocalView.current
-        SideEffect {
-            (view.parent as? DialogWindowProvider)?.window?.apply {
-                setDimAmount(0f)
-                setWindowAnimations(0)
+    var picker by remember { mutableStateOf<GroupChoice?>(null) }
+    val openPicker: (GroupChoice) -> Unit = { picker = it }
+    EdgeSheet(sheetHost.visible, dismissAnimated,
+        fixed = requestContext == null, canDismiss = !tabBusy) {
+        if (picker == null) {
+                    Text(if (requestContext != null) "Confirm download" else "New download",
+                        fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        if (requestContext == null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Link / Magnet", "Torrent file", "Batch Generator").forEachIndexed { index, name ->
+                    val active = tab == index
+                    val shape = RoundedCornerShape(12.dp)
+                    Box(Modifier.weight(if (index == 2) 1.17f else 1f).height(42.dp)
+                        .border(1.dp, if (active) SdmGold else SdmLine, shape)
+                        .selectable(selected = active, enabled = !isSubmitting && !tabBusy,
+                            role = androidx.compose.ui.semantics.Role.Tab) {
+                            focus.clearFocus()
+                            if (index == 1 && torrentSource == null) torrentSource = ""
+                            if (index == 2) batchVisited = true
+                            tab = index
+                        }, contentAlignment = Alignment.Center) {
+                        Text(name, textAlign = TextAlign.Center, color = if (active) SdmGold else SdmMuted,
+                            fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 2)
+                    }
+                }
             }
         }
-        Box(
-            Modifier.fillMaxSize().background(sdmSheetScrim(motion.scrim)).clickable(remember { MutableInteractionSource() }, indication = null, onClick = dismissAnimated)
-                .statusBarsPadding().navigationBarsPadding().imePadding().padding(start = 12.dp, end = 12.dp, bottom = designOverlayBottomInset(), top = 12.dp),
-            contentAlignment = Alignment.BottomCenter,
-        ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp).onSizeChanged { panelHeight = it.height }.sdmSheetPanel(motion, panelHeight, extraTravel).clickable(remember { MutableInteractionSource() }, indication = null) {},
-                color = sdmColor(0xFF151618, 0xFFFAF8F2), contentColor = SdmText,
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 22.dp, bottomEnd = 22.dp),
-                border = BorderStroke(1.dp, SdmGold.copy(alpha = .35f)),
-            ) {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 9.dp, bottom = 2.dp).size(width = 42.dp, height = 4.dp).background(Color(0xFF514F48), RoundedCornerShape(99.dp)))
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 16.dp, top = 7.dp, bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (requestContext != null) "Confirm download" else "New download", fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        IconButton(onClick = dismissAnimated, modifier = Modifier.size(44.dp).background(sdmColor(0xFF222326, 0xFFECE8DF), RoundedCornerShape(12.dp))) {
-                            Icon(SdmIcons.Close, "Close add download", tint = SdmMuted, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp)) {
-                        if (requestContext == null) Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Link / Magnet", color = SdmGold, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f).border(1.dp, SdmGold, RoundedCornerShape(12.dp)).padding(12.dp))
-                            Text("Torrent file", color = SdmMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f).border(1.dp, SdmLine, RoundedCornerShape(12.dp)).clickable { onTorrentRequested("") }.padding(12.dp))
-                        }
-                        Text("Download link or magnet URI", color = SdmMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = .4.sp)
-                        Spacer(Modifier.height(8.dp))
-                        BasicTextField(
-                            value = url, onValueChange = { applyUrl(it) },
-                            enabled = !isSubmitting,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = SdmText, fontSize = 12.sp, lineHeight = 17.4.sp),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                            cursorBrush = SolidColor(SdmGold),
-                            minLines = 3, maxLines = 6,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp, max = 148.dp)
-                                .background(SdmSurface, RoundedCornerShape(14.dp))
-                                .border(1.dp, if (urlError == null) SdmLine else SdmDanger, RoundedCornerShape(14.dp))
-                                .semantics { urlError?.let { error(it) } }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            decorationBox = { inner -> Box { if (url.isEmpty()) Text("Paste one download URL per line", color = SdmMuted, fontSize = 12.sp); inner() } },
-                        )
-                        Row(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            FieldTool("Paste", SdmIcons.Paste, enabled = !isSubmitting) { clipboard.getText()?.text?.let { applyUrl(it) } }
-                            FieldTool("Clear", SdmIcons.Close, enabled = !isSubmitting) { applyUrl("") }
-                            if (requestContext == null && parsedLinks.urls.isNotEmpty()) {
-                                FieldTool(if (checking) "Checking…" else "Check similar files", SdmIcons.Search,
-                                    enabled = !checking && !isSubmitting) { checkNumber++ }
-                            }
-                        }
-                        currentReview?.skip?.let { plan ->
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(plan.preview, color = SdmMuted, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                                Text("Skip all duplicates", color = SdmGoldHigh, fontSize = 11.sp,
-                                    modifier = Modifier.clickable(enabled = !isSubmitting && !acting && !checking) {
-                                        val original = url
-                                        applyUrl(plan.keep.joinToString("\n") { lines[it] })
-                                        skipUndo = original to plan.summary
-                                    }.padding(vertical = 10.dp))
-                            }
-                        }
-                        skipUndo?.let { (original, summary) ->
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(summary, color = SdmMuted, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                                Text("Undo", color = SdmGoldHigh, fontSize = 11.sp,
-                                    modifier = Modifier.clickable(enabled = !isSubmitting && !acting) {
-                                        applyUrl(original)
-                                    }.padding(vertical = 10.dp))
-                            }
-                        }
-                        val messages = similarity.mapNotNull { it.message }
-                        if (similarity.isNotEmpty() && messages.isEmpty())
-                            Text("No similar files found", color = SdmMuted, fontSize = 10.sp)
-                        messages.forEach { message ->
-                            Text(message, color = SdmGoldHigh, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
-                        }
-                        parsedLinks.urls.forEachIndexed { index, link ->
-                            choices?.get(link).orEmpty().forEach { match ->
-                                val prefix = if (parsedLinks.urls.size > 1) "Link ${index + 1} · " else ""
-                                DuplicateRow(match, prefix, match.id in copies[link].orEmpty(), !isSubmitting && !acting) { action ->
-                                    urlError = null
-                                    when (action) {
-                                        DuplicateAction.Skip -> applyUrl(withoutDuplicate(url, link), preserveCopies = true)
-                                        DuplicateAction.Copy -> copies = if (link in copies) copies - link else
-                                            copies + (link to choices?.get(link).orEmpty().map { it.id }.toSet())
-                                        DuplicateAction.View -> sheetHost.dismissThen { onDismiss(); onViewDownload(match.id) }
-                                        DuplicateAction.Refresh -> replacement = match.id to ""
-                                        else -> scope.launch {
-                                            acting = true
-                                            try {
-                                                runExistingAction(context, match.id, action)
-                                                if (action == DuplicateAction.Resume) {
-                                                    val remaining = withoutDuplicate(url, link)
-                                                    if (remaining.isBlank()) dismissAnimated() else applyUrl(remaining, preserveCopies = true)
-                                                }
-                                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                                throw cancelled
-                                            } catch (error: Exception) {
-                                                urlError = error.message ?: "Action unavailable"
-                                            } finally { acting = false }
-                                        }
+        }
+        picker?.let { AddGroupPicker(it) { picker = null } }
+        if (batchVisited) BatchTab(url, groupName, folder, folderLabel, tab == 2 && picker == null, openPicker,
+            { tabBusy = it }, onDismiss, onToast)
+        torrentSource?.let { source ->
+            key(source) {
+                TorrentTab(source, onDismiss, onToast, requestContext, tab == 1) { tabBusy = it }
+            }
+        }
+        if (tab == 0 && picker == null) {
+        Column(Modifier.weight(1f, fill = requestContext == null).verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
+            Text("Download link or magnet URI", color = SdmMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = .4.sp)
+            Spacer(Modifier.height(8.dp))
+            BasicTextField(
+                value = url, onValueChange = { applyUrl(it) },
+                enabled = !isSubmitting,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = SdmText, fontSize = 12.sp, lineHeight = 17.4.sp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                cursorBrush = SolidColor(SdmGold),
+                minLines = 3, maxLines = 6,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp, max = 148.dp)
+                    .background(SdmSurface, RoundedCornerShape(14.dp))
+                    .border(1.dp, if (urlError == null) SdmLine else SdmDanger, RoundedCornerShape(14.dp))
+                    .semantics { urlError?.let { error(it) } }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                decorationBox = { inner -> Box { if (url.isEmpty()) Text("Paste one download URL per line", color = SdmMuted, fontSize = 12.sp); inner() } },
+            )
+            Row(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FieldTool("Paste", SdmIcons.Paste, enabled = !isSubmitting) { clipboard.getText()?.text?.let { applyUrl(it) } }
+                FieldTool("Clear", SdmIcons.Close, enabled = !isSubmitting) { applyUrl("") }
+                if (requestContext == null && parsedLinks.urls.isNotEmpty()) {
+                    FieldTool(if (checking) "Checking…" else "Check similar files", SdmIcons.Search,
+                        enabled = !checking && !isSubmitting) { checkNumber++ }
+                }
+            }
+            currentReview?.skip?.let { plan ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(plan.preview, color = SdmMuted, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                    Text("Skip all duplicates", color = SdmGoldHigh, fontSize = 11.sp,
+                        modifier = Modifier.clickable(enabled = !isSubmitting && !acting && !checking) {
+                            val original = url
+                            applyUrl(plan.keep.joinToString("\n") { lines[it] })
+                            skipUndo = original to plan.summary
+                        }.padding(vertical = 10.dp))
+                }
+            }
+            skipUndo?.let { (original, summary) ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(summary, color = SdmMuted, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                    Text("Undo", color = SdmGoldHigh, fontSize = 11.sp,
+                        modifier = Modifier.clickable(enabled = !isSubmitting && !acting) {
+                            applyUrl(original)
+                        }.padding(vertical = 10.dp))
+                }
+            }
+            val messages = similarity.mapNotNull { it.message }
+            if (similarity.isNotEmpty() && messages.isEmpty())
+                Text("No similar files found", color = SdmMuted, fontSize = 10.sp)
+            messages.forEach { message ->
+                Text(message, color = SdmGoldHigh, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+            }
+            parsedLinks.urls.forEachIndexed { index, link ->
+                choices?.get(link).orEmpty().forEach { match ->
+                    val prefix = if (parsedLinks.urls.size > 1) "Link ${index + 1} · " else ""
+                    DuplicateRow(match, prefix, match.id in copies[link].orEmpty(), !isSubmitting && !acting) { action ->
+                        urlError = null
+                        when (action) {
+                            DuplicateAction.Skip -> applyUrl(withoutDuplicate(url, link), preserveCopies = true)
+                            DuplicateAction.Copy -> copies = if (link in copies) copies - link else
+                                copies + (link to choices?.get(link).orEmpty().map { it.id }.toSet())
+                            DuplicateAction.View -> sheetHost.dismissThen { onDismiss(); onViewDownload(match.id) }
+                            DuplicateAction.Refresh -> replacement = match.id to ""
+                            else -> scope.launch {
+                                acting = true
+                                try {
+                                    runExistingAction(context, match.id, action)
+                                    if (action == DuplicateAction.Resume) {
+                                        val remaining = withoutDuplicate(url, link)
+                                        if (remaining.isBlank()) dismissAnimated() else applyUrl(remaining, preserveCopies = true)
                                     }
-                                }
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    urlError = error.message ?: "Action unavailable"
+                                } finally { acting = false }
                             }
-                        }
-                        urlError?.let {
-                            Text(
-                                text = it,
-                                color = SdmDanger,
-                                fontSize = 11.sp,
-                                lineHeight = 15.4.sp,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 22.dp).padding(top = 8.dp),
-                            )
-                        }
-                        if (parsedLinks.urls.isNotEmpty()) {
-                            Row(Modifier.fillMaxWidth().padding(top = 15.dp, bottom = 9.dp, start = 2.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(38.dp).background(sdmColor(0xFF242218, 0xFFF3EDDD), RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
-                                    Text(fileType, color = SdmGoldHigh, fontSize = 9.sp, fontWeight = FontWeight.Black)
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(fileName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    val summary = if (parsedLinks.duplicates > 0 || parsedLinks.invalidLines.isNotEmpty()) {
-                                        "${parsedLinks.urls.size} unique · ${parsedLinks.duplicates} duplicate${if (parsedLinks.duplicates == 1) "" else "s"} · ${parsedLinks.invalidLines.size} invalid"
-                                    } else fileType
-                                    Text(summary, color = SdmMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
-                                }
-                            }
-                        }
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 8.dp)
-                                .background(SdmSurface, RoundedCornerShape(12.dp))
-                                .border(1.dp, SdmLine, RoundedCornerShape(12.dp))
-                                .clickable(enabled = !isSubmitting) { scheduleOpen = true }
-                                .padding(horizontal = 13.dp, vertical = 13.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Schedule", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            Text(
-                                scheduleSummary(schedule), color = SdmGoldHigh, fontSize = 11.sp,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 176.dp),
-                            )
-                        }
-                    if (!url.trim().startsWith("magnet:", true) && android.net.Uri.parse(url.trim()).path?.endsWith(".torrent", true) != true) {
-                        GroupInput(groupName, "Group · optional", !isSubmitting) { groupName = it }
-                        FolderChoice(folder, folderLabel, !isSubmitting, onToast, checkingFolder, { checkingFolder = it }) { uri, label ->
-                            folder = uri
-                            folderLabel = label
-                        }
-                    }
-                    }
-                    if (requestContext != null) BrowserSessionConsent(useBrowserSession, retainBrowserSession, requestContext.isPrivate, !isSubmitting, { useBrowserSession = it }, { retainBrowserSession = it })
-                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(contentPadding = PaddingValues(horizontal = 8.dp), onClick = { submit(startNow = false) }, enabled = canSubmit, colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = SdmMuted), shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, SdmLine), modifier = Modifier.weight(.58f).height(48.dp)) {
-                            Text(if (isSubmitting) "$submittedCount/$submittingTotal" else if (parsedLinks.urls.size > 1) "Queue ${parsedLinks.urls.size}" else "Queue", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                        }
-                        Button(onClick = { submit(startNow = true) }, enabled = url.isNotBlank() && canSubmit, colors = ButtonDefaults.buttonColors(containerColor = SdmGold, contentColor = Color(0xFF080808)), shape = RoundedCornerShape(15.dp), modifier = Modifier.weight(1.2f).height(48.dp)) {
-                            Icon(SdmIcons.Download, null, modifier = Modifier.size(21.dp))
-                            Spacer(Modifier.width(9.dp))
-                            Text(if (schedule != null) "Add scheduled" else if (parsedLinks.urls.size > 1) "Download ${parsedLinks.urls.size}" else "Download", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                         }
                     }
                 }
             }
+            urlError?.let {
+                Text(
+                    text = it,
+                    color = SdmDanger,
+                    fontSize = 11.sp,
+                    lineHeight = 15.4.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 22.dp).padding(top = 8.dp),
+                )
+            }
+            if (parsedLinks.urls.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(top = 15.dp, bottom = 9.dp, start = 2.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(38.dp).background(sdmColor(0xFF242218, 0xFFF3EDDD), RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
+                        Text(fileType, color = SdmGoldHigh, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(fileName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        val summary = if (parsedLinks.duplicates > 0 || parsedLinks.invalidLines.isNotEmpty()) {
+                            "${parsedLinks.urls.size} unique · ${parsedLinks.duplicates} duplicate${if (parsedLinks.duplicates == 1) "" else "s"} · ${parsedLinks.invalidLines.size} invalid"
+                        } else fileType
+                        Text(summary, color = SdmMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp)
+                    .background(SdmSurface, RoundedCornerShape(12.dp))
+                    .border(1.dp, SdmLine, RoundedCornerShape(12.dp))
+                    .clickable(enabled = !isSubmitting) { scheduleOpen = true }
+                    .padding(horizontal = 13.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Schedule", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(
+                    scheduleSummary(schedule), color = SdmGoldHigh, fontSize = 11.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 176.dp),
+                )
+            }
+        if (!url.trim().startsWith("magnet:", true) && android.net.Uri.parse(url.trim()).path?.endsWith(".torrent", true) != true) {
+            AddGroupField(groupName, !isSubmitting, openPicker) { groupName = it }
+            FolderChoice(folder, folderLabel, !isSubmitting, onToast, checkingFolder, { checkingFolder = it }) { uri, label ->
+                folder = uri
+                folderLabel = label
+            }
+        }
+        if (requestContext != null) BrowserSessionConsent(useBrowserSession, retainBrowserSession, requestContext.isPrivate, !isSubmitting, { useBrowserSession = it }, { retainBrowserSession = it })
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(contentPadding = PaddingValues(horizontal = 8.dp), onClick = { submit(startNow = false) }, enabled = canSubmit, colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = SdmMuted), shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, SdmLine), modifier = Modifier.weight(.58f).height(48.dp)) {
+                Text(if (isSubmitting) "$submittedCount/$submittingTotal" else if (parsedLinks.urls.size > 1) "Queue ${parsedLinks.urls.size}" else "Queue", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            }
+            Button(onClick = { submit(startNow = true) }, enabled = url.isNotBlank() && canSubmit, colors = ButtonDefaults.buttonColors(containerColor = SdmGold, contentColor = Color(0xFF080808)), shape = RoundedCornerShape(15.dp), modifier = Modifier.weight(1.2f).height(48.dp)) {
+                Icon(SdmIcons.Download, null, modifier = Modifier.size(21.dp))
+                Spacer(Modifier.width(9.dp))
+                Text(if (schedule != null) "Add scheduled" else if (parsedLinks.urls.size > 1) "Download ${parsedLinks.urls.size}" else "Download", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
         }
     }
     if (scheduleOpen) DownloadScheduleSheet(schedule, true, { scheduleOpen = false }) {
