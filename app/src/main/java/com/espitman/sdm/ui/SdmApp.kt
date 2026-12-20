@@ -66,6 +66,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.nativeCanvas
@@ -461,7 +463,19 @@ internal fun BottomNavigation(selected: Destination, onSelect: (Destination) -> 
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Icon(item.icon, contentDescription = item.label, tint = if (active) SdmGoldHigh else inactive, modifier = Modifier.size(23.dp))
+                        val gold = SdmGoldHigh
+                        val iconSize = Modifier.size(23.dp)
+                        Icon(
+                            item.icon, contentDescription = item.label, tint = if (active) gold else inactive,
+                            modifier = if (!active) iconSize else iconSize.drawWithCache {
+                                val radius = 19.dp.toPx()
+                                val halo = Brush.radialGradient(
+                                    listOf(gold.copy(alpha = .22f), gold.copy(alpha = .12f), gold.copy(alpha = 0f)),
+                                    radius = radius,
+                                )
+                                onDrawBehind { drawCircle(halo, radius) }
+                            },
+                        )
                         Spacer(Modifier.height(4.dp))
                         Text(item.label, color = if (active) SdmGoldHigh else inactive, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium)
                     }
