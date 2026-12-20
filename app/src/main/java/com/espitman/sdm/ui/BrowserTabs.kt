@@ -48,10 +48,7 @@ internal data class BrowserTabsSnapshot(
 }
 
 internal fun initialBrowserTabs(): BrowserTabsSnapshot = BrowserTabsSnapshot(
-    tabs = listOf(
-        BrowserTab("tab-1", "Sibi Media", "https://media.sibicdn.net", isPrivate = false),
-        BrowserTab("tab-2", "Internet Archive", "https://archive.org", isPrivate = false),
-    ),
+    tabs = listOf(createBrowserTab("tab-1", explicitPrivate = false)),
     activeId = "tab-1",
 )
 

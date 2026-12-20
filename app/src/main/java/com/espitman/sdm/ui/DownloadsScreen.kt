@@ -1744,7 +1744,7 @@ private fun DownloadDetailsScreen(
     val folderPicker = rememberFileManagerPickerController()
     BackHandler(onBack = onBack)
     val density = LocalDensity.current
-    val menuOffsetY = with(density) { WindowInsets.statusBars.getTop(this) + designHeaderInset().roundToPx() + 58.dp.roundToPx() }
+    val menuOffsetY = with(density) { designHeaderTopSpace().roundToPx() + 58.dp.roundToPx() }
     Column(Modifier.fillMaxSize().background(SdmBackground)) {
         Box(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(top = designHeaderTopSpace()).height(63.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Box(Modifier.size(36.dp).clickable(remember { MutableInteractionSource() }, null, onClick = onBack), contentAlignment = Alignment.CenterStart) { Icon(SdmIcons.Back, "Back to downloads", tint = SdmText, modifier = Modifier.size(21.dp).offset(x = (-7).dp)) }; Text("Download details", fontSize = 18.sp, letterSpacing = (-.36).sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); IconButton(onClick = { menuOpen = !menuOpen }, modifier = Modifier.size(42.dp)) { Icon(SdmIcons.More, "More download options", tint = SdmText, modifier = Modifier.size(21.dp)) } }

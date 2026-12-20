@@ -4,16 +4,32 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BrowserTabsTest {
-    @Test fun initialTabsAndCounterMatchTheReference() {
+    private fun twoTabs() = initialBrowserTabs()
+        .add(BrowserTab("tab-2", "Internet Archive", "https://archive.org", false))
+        .select("tab-1")
+
+    @Test fun firstLaunchStartsOnHomeWithoutLoadingASite() {
         val state = initialBrowserTabs()
-        assertEquals(2, state.tabs.size)
-        assertEquals("Sibi Media", state.active.title)
-        assertEquals("https://media.sibicdn.net", state.active.url)
-        assertEquals(false, state.tabs.any { it.isPrivate })
+        assertEquals(1, state.tabs.size)
+        assertEquals("New tab", state.active.title)
+        assertEquals(null, state.active.url)
+        assertEquals(false, state.active.isPrivate)
+    }
+
+    @Test fun bookmarksValidateUrlsAndReplaceWithoutDuplicates() {
+        val initial = emptyList<BrowserBookmark>().saveBookmark(BrowserBookmark("example.com", "", true))
+        assertEquals(BrowserBookmark("https://example.com", "example.com", true), initial.single())
+        val renamed = initial.saveBookmark(BrowserBookmark("https://example.com", "Example"))
+        assertEquals("Example", renamed.single().title)
+        assertEquals(null, bookmarkUrl("javascript:alert(1)"))
+        assertEquals(null, bookmarkUrl("https://user:pass@example.com"))
+        assertEquals(null, bookmarkUrl("file:///etc"))
+        assertEquals(null, bookmarkUrl("not an address"))
+        assertEquals("https://new.example", renamed.saveBookmark(BrowserBookmark("new.example", ""), initial.single().url).single().url)
     }
 
     @Test fun addSelectUpdateAndCloseMaintainARealActiveTab() {
-        val initial = initialBrowserTabs()
+        val initial = twoTabs()
         val added = initial.add(BrowserTab("tab-3", "New tab", null, isPrivate = false))
         assertEquals(3, added.tabs.size)
         assertEquals("tab-3", added.activeId)
@@ -30,7 +46,7 @@ class BrowserTabsTest {
     }
 
     @Test fun updateWritesOnlyTheOwningTab() {
-        val selected = initialBrowserTabs().select("tab-2")
+        val selected = twoTabs().select("tab-2")
         val updated = selected.update("tab-1", "https://slow.example", "Slow")
         assertEquals("tab-2", updated.activeId)
         assertEquals("https://archive.org", updated.active.url)
@@ -55,7 +71,7 @@ class BrowserTabsTest {
         val persistable = persistableBrowserTabs(snapshot.tabs)
         assertEquals(listOf("tab-1"), persistable.map { it.id })
         assertEquals("tab-1", persistableActiveId(persistable, snapshot.activeId))
-        assertEquals(listOf("tab-1", "tab-2"), persistableBrowserTabs(initialBrowserTabs().tabs).map { it.id })
+        assertEquals(listOf("tab-1", "tab-2"), persistableBrowserTabs(twoTabs().tabs).map { it.id })
     }
 
     @Test fun newTabIsAlwaysStandardAndPrivateTabIsAlwaysPrivate() {
@@ -70,7 +86,7 @@ class BrowserTabsTest {
     }
 
     @Test fun desktopSiteStaysOnTheOwningTabWhenSwitching() {
-        val initial = initialBrowserTabs()
+        val initial = twoTabs()
         val desktop = initial.setDesktopSite("tab-1", true)
         assertEquals(true, desktop.tabs.first { it.id == "tab-1" }.desktopSite)
         assertEquals(false, desktop.tabs.first { it.id == "tab-2" }.desktopSite)

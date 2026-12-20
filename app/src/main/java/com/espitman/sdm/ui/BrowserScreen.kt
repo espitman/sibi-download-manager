@@ -1,24 +1,22 @@
 package com.espitman.sdm.ui
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
 import android.graphics.Bitmap
+import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
-import android.webkit.CookieManager
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.webkit.WebStorage
-import java.io.ByteArrayInputStream
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,78 +27,62 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import androidx.compose.ui.zIndex
+import com.espitman.sdm.data.AppRepositories
+import com.espitman.sdm.network.ScopedRequestContext
+import com.espitman.sdm.notification.TransferNotificationAggregate
 import com.espitman.sdm.ui.theme.SdmBackground
 import com.espitman.sdm.ui.theme.SdmGold
 import com.espitman.sdm.ui.theme.SdmGoldHigh
@@ -109,17 +91,18 @@ import com.espitman.sdm.ui.theme.SdmMuted
 import com.espitman.sdm.ui.theme.SdmSurface
 import com.espitman.sdm.ui.theme.SdmText
 import com.espitman.sdm.ui.theme.sdmColor
-import com.espitman.sdm.network.ScopedRequestContext
+import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun BrowserScreen(
-    showHeader: Boolean = true,
     requestedUrl: String? = null,
     onDownloadRequested: (BrowserDownloadRequest) -> Unit = {},
     onOpenDownloads: () -> Unit = {},
-    onActivePrivacyChange: (Boolean) -> Unit = {},
     onToast: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -144,12 +127,11 @@ internal fun BrowserScreen(
     var sessionReady by remember { mutableStateOf(false) }
     var address by remember { mutableStateOf(TextFieldValue(tabs.active.url.orEmpty())) }
     var addressFocused by remember { mutableStateOf(false) }
-    var currentUrl by remember {
-        mutableStateOf(if (preferencesStore.hasPersistedSession()) tabs.active.url else null)
-    }
+    var currentUrl by remember { mutableStateOf(tabs.active.url) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     val webViews = remember { mutableMapOf<String, WebView>() }
     var loadFailure by remember { mutableStateOf<BrowserLoadFailure?>(null) }
+    var submittedAddress by remember { mutableIntStateOf(0) }
     var pendingNavigation by remember { mutableStateOf<BrowserPendingNavigation?>(null) }
     val focusManager = LocalFocusManager.current
     val addressFocusRequester = remember { FocusRequester() }
@@ -164,7 +146,33 @@ internal fun BrowserScreen(
     ordinalRef[0] = nextTabOrdinal
     historyRef[0] = history
     blockTrackers.set(preferences.blockTrackers)
-    SideEffect { onActivePrivacyChange(tabs.active.isPrivate) }
+    var bookmarks by remember { mutableStateOf(preferencesStore.readBookmarks()) }
+    var libraryOpen by remember { mutableStateOf(false) }
+    var addFavorite by remember { mutableStateOf(false) }
+    var linkTarget by remember { mutableStateOf<String?>(null) }
+    var canForward by remember { mutableStateOf(false) }
+    val clipboard = context.getSystemService(ClipboardManager::class.java)
+    val records by AppRepositories.downloads(context).downloads.collectAsState()
+    val speeds = remember { RecentTransferSpeedTracker() }
+    val transfers = remember(records) {
+        TransferNotificationAggregate.from(records, speeds.aggregateBytesPerSecond(records, android.os.SystemClock.elapsedRealtime()))
+    }
+    val starred = bookmarks.any { it.url == currentUrl }
+    fun saveBookmarks(items: List<BrowserBookmark>) {
+        preferencesStore.writeBookmarks(items)
+        bookmarks = items
+    }
+    fun toggleBookmark() {
+        val url = currentUrl ?: return
+        if (bookmarkUrl(url) == null) { onToast("This address can’t be bookmarked"); return }
+        if (starred) saveBookmarks(bookmarks.filterNot { it.url == url })
+        else saveBookmarks(bookmarks.saveBookmark(BrowserBookmark(url, webView?.title.orEmpty())))
+        onToast(if (starred) "Bookmark removed" else "Bookmark saved")
+    }
+    fun share(url: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+        context.startActivity(Intent.createChooser(send, "Share link"))
+    }
 
     fun persistPreferences(next: BrowserPreferences) {
         preferences = next
@@ -182,6 +190,7 @@ internal fun BrowserScreen(
         blurHideJob[0]?.cancel()
         blurHideJob[0] = null
         addressFocused = false
+        address = TextFieldValue(currentUrl.orEmpty())
         focusManager.clearFocus()
         keyboardController?.hide()
     }
@@ -206,6 +215,7 @@ internal fun BrowserScreen(
 
     fun navigate(input: String, exactUrl: Boolean = false) {
         if (input.trim().startsWith("magnet:", true)) {
+            hideAddressChrome()
             onDownloadRequested(BrowserDownloadRequest(input.trim(), "Torrent", "application/x-bittorrent", null, null))
             return
         }
@@ -214,7 +224,9 @@ internal fun BrowserScreen(
         } else {
             normalizeBrowserInput(input, preferences.searchEngine)
         }
+        if (resolved == null) onToast("Enter a web address or search term")
         resolved?.let { url ->
+            submittedAddress++
             loadFailure = null
             currentUrl = url
             address = TextFieldValue(url)
@@ -230,6 +242,13 @@ internal fun BrowserScreen(
         }
         hideAddressChrome()
     }
+    LaunchedEffect(submittedAddress) {
+        if (submittedAddress == 0) return@LaunchedEffect
+        // Hardware Enter can restore focus to the first field as the home header leaves.
+        withFrameNanos { }
+        hideAddressChrome()
+        webViews[tabs.activeId]?.requestFocus()
+    }
     LaunchedEffect(requestedUrl, sessionReady) {
         if (sessionReady && requestedUrl != null) navigate(requestedUrl, exactUrl = true)
     }
@@ -241,16 +260,30 @@ internal fun BrowserScreen(
         navigate(url, exactUrl = true)
     }
 
+    fun home() {
+        hideAddressChrome()
+        val id = tabs.activeId
+        webViews.remove(id)?.let { view ->
+            view.webViewClient = WebViewClient()
+            view.stopLoading()
+            view.destroy()
+        }
+        webView = null
+        pendingNavigation = null
+        findOpen = false
+        currentUrl = null
+        address = TextFieldValue("")
+        replaceTabs(tabs.update(id, null, if (tabs.active.isPrivate) "Private tab" else "New tab"))
+        loadFailure = null
+    }
+
     fun goBack() {
         hideAddressChrome()
         if (webView?.canGoBack() == true) {
             loadFailure = null
             webView?.goBack()
         } else {
-            currentUrl = null
-            address = TextFieldValue("")
-            replaceTabs(tabs.update(tabs.activeId, null, if (tabs.active.isPrivate) "Private tab" else "New tab"))
-            loadFailure = null
+            home()
         }
     }
 
@@ -261,6 +294,7 @@ internal fun BrowserScreen(
         currentUrl = active.url
         address = TextFieldValue(active.url.orEmpty())
         webView = webViews[id]
+        canForward = webView?.canGoForward() == true
         loadFailure = null
         tabsOpen = false
     }
@@ -277,9 +311,9 @@ internal fun BrowserScreen(
     }
 
     fun closeTab(id: String) {
-        if (tabs.tabs.size == 1) return
+        if (tabs.tabs.size == 1) { home(); tabsOpen = false; return }
         hideAddressChrome()
-        webViews.remove(id)?.destroy()
+        webViews.remove(id)?.let { it.webViewClient = WebViewClient(); it.destroy() }
         replaceTabs(tabs.close(id))
         val active = tabs.active
         currentUrl = active.url
@@ -288,6 +322,11 @@ internal fun BrowserScreen(
         loadFailure = null
     }
 
+    LaunchedEffect(tabs.activeId) {
+        findOpen = false
+        findQuery = ""
+        canForward = webViews[tabs.activeId]?.canGoForward() == true
+    }
     val addressSuggestions = remember(history, address.text, tabs.active.isPrivate, addressFocused) {
         suggestBrowserHistory(
             entries = history,
@@ -297,8 +336,19 @@ internal fun BrowserScreen(
         )
     }
 
-    BackHandler(enabled = shouldDismissBrowserAddressSuggestionsOnBack(addressSuggestions.isNotEmpty()) || currentUrl != null) {
-        if (shouldDismissBrowserAddressSuggestionsOnBack(addressSuggestions.isNotEmpty())) {
+    val suggestionQuery = if (addressFocused && address.text != currentUrl) {
+        googleSuggestionQuery(address.text, tabs.active.isPrivate, preferences.searchEngine)
+    } else null
+    var searchSuggestions by remember(suggestionQuery, tabs.activeId) { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(suggestionQuery, tabs.activeId) {
+        if (suggestionQuery != null) {
+            delay(300)
+            searchSuggestions = fetchGoogleSuggestions(suggestionQuery)
+        }
+    }
+
+    BackHandler(enabled = addressFocused || currentUrl != null) {
+        if (addressFocused) {
             hideAddressChrome()
         } else {
             goBack()
@@ -306,21 +356,77 @@ internal fun BrowserScreen(
     }
 
     Column(Modifier.fillMaxSize().background(SdmBackground)) {
-        if (showHeader) AppHeader("Browser", privateMode = tabs.active.isPrivate, showSearch = false, showMore = false)
-        Row(
-            Modifier.fillMaxWidth().background(SdmBackground).padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            IconButton(onClick = ::goBack, modifier = Modifier.size(width = 38.dp, height = 44.dp)) { Icon(SdmIcons.Back, "Back", tint = sdmColor(0xFFB7B9BD, 0xFF4D5156), modifier = Modifier.size(19.dp)) }
-            Row(
-                Modifier.weight(1f).height(46.dp).background(sdmColor(0xFF292B2F, 0xFFE8EAED), CircleShape).padding(start = 13.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(SdmIcons.Lock, null, tint = Color(0xFF8AB4A0), modifier = Modifier.size(17.dp))
+        val landing = currentUrl == null
+        val controls: @Composable () -> Unit = {
+            BrowserControls(tabs.tabs.size, { hideAddressChrome(); tabsOpen = true }, { hideAddressChrome(); menuOpen = true })
+        }
+        BrowserOptionsMenu(
+            expanded = menuOpen,
+            hasPage = !landing,
+            onBack = { menuOpen = false; goBack() },
+            onForward = { menuOpen = false; webView?.goForward() },
+            canForward = canForward,
+            onReload = { menuOpen = false; loadFailure = null; webView?.reload() },
+            bookmarked = starred,
+            active = transfers.activeCount,
+            onShare = { menuOpen = false; currentUrl?.let(::share) },
+            onBookmark = { menuOpen = false; toggleBookmark() },
+            onBookmarks = { menuOpen = false; libraryOpen = true },
+            onDismiss = { menuOpen = false },
+            desktopSite = tabs.active.desktopSite,
+            privateSession = tabs.active.isPrivate,
+            onNewTab = { menuOpen = false; addTab(false) },
+            onPrivateTab = { menuOpen = false; addTab(true) },
+            onDownloads = { menuOpen = false; onOpenDownloads() },
+            onHistory = {
+                menuOpen = false
+                if (browserHistoryMenuOpensSheet(tabs.active.isPrivate)) {
+                    historyOpen = true
+                } else {
+                    onToast("Private browsing does not save history")
+                }
+            },
+            onFind = { menuOpen = false; findOpen = true },
+            onDesktopSite = {
+                menuOpen = false
+                val id = tabs.activeId
+                val next = !tabs.active.desktopSite
+                replaceTabs(tabs.setDesktopSite(id, next))
+                val target = webViews[id] ?: webView
+                if (target != null) {
+                    applyBrowserWebViewDisplayMode(target, next)
+                    target.reload()
+                }
+            },
+            onSettings = { menuOpen = false; settingsOpen = true },
+        )
+        if (landing && !addressFocused) AppHeader("Browser", privateMode = tabs.active.isPrivate, showSearch = false, showMore = false, trailing = controls)
+        val compact = !landing && !addressFocused
+        Row(Modifier.fillMaxWidth().padding(top = if (landing && !addressFocused) 0.dp else designHeaderTopSpace())
+            .padding(horizontal = if (compact) 2.dp else if (addressFocused) 8.dp else 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (compact) IconButton(onClick = ::home, modifier = Modifier.size(44.dp)) {
+                Icon(Icons.Outlined.Home, "Home", Modifier.size(22.dp), tint = SdmText)
+            }
+            val shape = RoundedCornerShape(if (compact) 24.dp else 14.dp)
+            Row(Modifier.weight(1f).height(48.dp).background(SdmSurface, shape)
+                .clickable(remember { MutableInteractionSource() }, indication = null) {
+                    addressFocusRequester.requestFocus()
+                    keyboardController?.show()
+                }
+                .border(1.dp, if (addressFocused) SdmGold else SdmLine, shape).padding(start = 13.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                val leading = when {
+                    tabs.active.isPrivate -> SdmIcons.Lock
+                    landing || addressFocused -> SdmIcons.Search
+                    else -> SdmIcons.Browser
+                }
+                Icon(leading, if (tabs.active.isPrivate) "Private" else null, tint = if (tabs.active.isPrivate) SdmGoldHigh else SdmMuted, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 BasicTextField(
-                    value = address,
+                    // Keep the displayed URL outside the editor so the first tap cannot
+                    // reinsert it when the text field updates its cursor position.
+                    value = if (addressFocused) address else TextFieldValue(""),
                     onValueChange = { address = it },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
@@ -329,98 +435,56 @@ internal fun BrowserScreen(
                     cursorBrush = SolidColor(SdmGold),
                     decorationBox = { inner ->
                         Box {
-                            if (address.text.isEmpty()) Text("Search or enter address", color = SdmMuted, fontSize = 12.sp, maxLines = 1)
+                            if (!addressFocused && currentUrl != null) {
+                                Text(currentUrl.orEmpty().removePrefix("https://").removeSuffix("/"), color = SdmText, fontSize = 14.sp, maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            } else if (!addressFocused || address.text.isEmpty()) {
+                                Text("Search or enter address", color = SdmMuted, fontSize = 12.sp, maxLines = 1)
+                            }
                             inner()
                         }
                     },
                     modifier = Modifier.weight(1f)
+                        .onPreviewKeyEvent { event ->
+                            if (event.key != Key.Enter && event.key != Key.NumPadEnter) false
+                            else {
+                                if (event.type == KeyEventType.KeyUp) navigate(address.text)
+                                true
+                            }
+                        }
                         .focusRequester(addressFocusRequester)
                         .onFocusChanged { focusState ->
                             if (focusState.isFocused) {
                                 blurHideJob[0]?.cancel()
                                 blurHideJob[0] = null
+                                if (!addressFocused) address = TextFieldValue("")
                                 addressFocused = true
                             } else {
                                 blurHideJob[0]?.cancel()
                                 blurHideJob[0] = addressScope.launch {
                                     delay(160)
+                                    if (addressFocused) address = TextFieldValue(currentUrl.orEmpty())
                                     addressFocused = false
-                                }
-                            }
-                        }
-                        .pointerInput(Unit) {
-                            var lastTapUp = 0L
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                val secondTap = lastTapUp > 0L &&
-                                    down.uptimeMillis - lastTapUp <= viewConfiguration.doubleTapTimeoutMillis
-                                if (secondTap) down.consume()
-                                val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
-                                if (secondTap) {
-                                    up?.consume()
-                                    lastTapUp = 0L
-                                    if (up != null) {
-                                        addressFocusRequester.requestFocus()
-                                        keyboardController?.show()
-                                        // TextField's own tap handler may update selection in this frame.
-                                        addressScope.launch {
-                                            withFrameNanos { }
-                                            address = address.copy(selection = TextRange(0, address.text.length))
-                                        }
-                                    }
-                                } else {
-                                    lastTapUp = up?.uptimeMillis ?: 0L
                                 }
                             }
                         },
                 )
-                IconButton(onClick = {
-                    loadFailure = null
-                    webView?.reload()
-                }, modifier = Modifier.size(38.dp)) { Icon(SdmIcons.Refresh, "Reload", tint = sdmColor(0xFFB7B9BD, 0xFF4D5156), modifier = Modifier.size(18.dp)) }
+                if (addressFocused && address.text.isNotEmpty()) IconButton(onClick = {
+                    address = TextFieldValue("")
+                }) { Icon(SdmIcons.Close, "Clear address", Modifier.size(18.dp), tint = SdmMuted) }
+                else if (landing || addressFocused) IconButton(onClick = {
+                    val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+                    if (text.isNullOrBlank()) onToast("Clipboard is empty") else navigate(text)
+                }) { Icon(SdmIcons.Paste, "Paste and go", Modifier.size(18.dp), tint = SdmGoldHigh) }
             }
-            Box(
-                Modifier.size(width = 36.dp, height = 42.dp).clickable { tabsOpen = true },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(21.dp).border(2.dp, sdmColor(0xFFC9CACF, 0xFF4D5156), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
-                    Text(tabs.tabs.size.toString(), color = sdmColor(0xFFC9CACF, 0xFF4D5156), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+            if (compact) {
+                IconButton(onClick = { addTab(tabs.active.isPrivate) }, modifier = Modifier.size(42.dp)) {
+                    Icon(SdmIcons.Add, "New tab", Modifier.size(22.dp), tint = SdmText)
                 }
-            }
-            Box {
-                IconButton(onClick = { menuOpen = !menuOpen }, modifier = Modifier.size(width = 38.dp, height = 44.dp)) { Icon(SdmIcons.More, "Browser menu", tint = sdmColor(0xFFB7B9BD, 0xFF4D5156), modifier = Modifier.size(19.dp)) }
-                BrowserOptionsMenu(
-                    expanded = menuOpen,
-                    onDismiss = { menuOpen = false },
-                    desktopSite = tabs.active.desktopSite,
-                    privateSession = tabs.active.isPrivate,
-                    onNewTab = { menuOpen = false; addTab(false) },
-                    onPrivateTab = { menuOpen = false; addTab(true) },
-                    onDownloads = { menuOpen = false; onOpenDownloads() },
-                    onHistory = {
-                        menuOpen = false
-                        if (browserHistoryMenuOpensSheet(tabs.active.isPrivate)) {
-                            historyOpen = true
-                        } else {
-                            onToast("Private browsing does not save history")
-                        }
-                    },
-                    onFind = { menuOpen = false; findOpen = true },
-                    onDesktopSite = {
-                        val id = tabs.activeId
-                        val next = !tabs.active.desktopSite
-                        replaceTabs(tabs.setDesktopSite(id, next))
-                        val target = webViews[id] ?: webView
-                        if (target != null) {
-                            applyBrowserWebViewDisplayMode(target, next)
-                            target.reload()
-                        }
-                    },
-                    onSettings = { menuOpen = false; settingsOpen = true },
-                )
+                controls()
             }
         }
-        androidx.compose.material3.HorizontalDivider(color = SdmLine, thickness = 1.dp)
+        if (!landing) androidx.compose.material3.HorizontalDivider(color = SdmLine, thickness = 1.dp)
 
         if (findOpen) {
             Row(
@@ -462,170 +526,207 @@ internal fun BrowserScreen(
             }
         }
 
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth().then(
+            if (landing) Modifier else Modifier.navigationBarsPadding().padding(bottom = BottomNavigationHeight)
+        )) {
             if (currentUrl == null || !sessionReady) {
-                BrowserLanding(isPrivate = tabs.active.isPrivate, onOpen = ::navigate)
+                BrowserHome(tabs.active.isPrivate, history, bookmarks, transfers,
+                    open = { navigate(it, true) }, edit = { libraryOpen = true },
+                    add = { addFavorite = true; libraryOpen = true },
+                    seeHistory = { historyOpen = true }, downloads = onOpenDownloads)
             } else {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(bottom = BrowserWebViewLayoutPolicy.DOCK_CLEARANCE_DP.dp),
-            ) {
-                key(tabs.activeId) { AndroidView(
-                    factory = { context ->
-                        val tabId = tabs.activeId
-                        val tabIsPrivate = tabs.active.isPrivate
-                        val hosted = webViews[tabId] ?: WebView(context).apply {
-                            val tabDesktop = tabs.tabs.firstOrNull { it.id == tabId }?.desktopSite == true
-                            configureBrowserWebView(this, tabIsPrivate, tabDesktop)
-                            setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
-                                val sourceUrl = this.url ?: url
-                                onDownloadRequested(
-                                    BrowserDownloadHandoffPolicy.fromUserSelectedWebViewDownload(
-                                        url = url,
-                                        userAgent = userAgent,
-                                        contentDisposition = contentDisposition,
-                                        mimeType = mimeType,
-                                        contentLength = contentLength,
-                                    ).copy(
-                                        requestContext = ScopedRequestContext(
-                                            originUrl = url,
-                                            cookie = CookieManager.getInstance().getCookie(url),
+                Box(Modifier.fillMaxSize()) {
+                    key(tabs.activeId) { AndroidView(
+                        factory = { context ->
+                            val tabId = tabs.activeId
+                            val tabIsPrivate = tabs.active.isPrivate
+                            val hosted = webViews[tabId] ?: WebView(context).apply {
+                                val tabDesktop = tabs.tabs.firstOrNull { it.id == tabId }?.desktopSite == true
+                                configureBrowserWebView(this, tabIsPrivate, tabDesktop)
+                                setOnLongClickListener {
+                                    val hit = hitTestResult
+                                    val target = hit.extra
+                                    if (hit.type in setOf(WebView.HitTestResult.SRC_ANCHOR_TYPE, WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) &&
+                                        target != null && isRecordableBrowserHistoryUrl(target)) {
+                                        linkTarget = target
+                                        true
+                                    } else false
+                                }
+                                setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
+                                    val sourceUrl = this.url ?: url
+                                    onDownloadRequested(
+                                        BrowserDownloadHandoffPolicy.fromUserSelectedWebViewDownload(
+                                            url = url,
                                             userAgent = userAgent,
-                                            referer = sourceUrl,
-                                            isPrivate = tabIsPrivate,
+                                            contentDisposition = contentDisposition,
+                                            mimeType = mimeType,
+                                            contentLength = contentLength,
+                                        ).copy(
+                                            requestContext = ScopedRequestContext(
+                                                originUrl = url,
+                                                cookie = CookieManager.getInstance().getCookie(url),
+                                                userAgent = userAgent,
+                                                referer = sourceUrl,
+                                                isPrivate = tabIsPrivate,
+                                            ),
                                         ),
-                                    ),
-                                )
-                            }
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                    val link = request.url.toString()
-                                    if (request.isForMainFrame && link.startsWith("magnet:", true)) {
-                                        onDownloadRequested(BrowserDownloadRequest(link, "Torrent", "application/x-bittorrent", null, null))
-                                        return true
-                                    }
-                                    return false
-                                }
-
-                                override fun shouldInterceptRequest(
-                                    view: WebView,
-                                    request: WebResourceRequest,
-                                ): WebResourceResponse? {
-                                    if (!shouldBlockBrowserTracker(request.url.toString(), blockTrackers.get())) {
-                                        return null
-                                    }
-                                    return WebResourceResponse(
-                                        "text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)),
                                     )
                                 }
-
-                                override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                                    val snapshot = tabsRef[0]
-                                    if (BrowserWebViewCallbackPolicy.appliesToActiveChrome(tabId, snapshot.activeId)) {
-                                        loadFailure = null
-                                        currentUrl = url
-                                        if (!addressFocused) address = TextFieldValue(url)
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                        val link = request.url.toString()
+                                        if (request.isForMainFrame && link.startsWith("magnet:", true)) {
+                                            onDownloadRequested(BrowserDownloadRequest(link, "Torrent", "application/x-bittorrent", null, null))
+                                            return true
+                                        }
+                                        return false
                                     }
-                                    val existingTitle = snapshot.tabs.firstOrNull { it.id == tabId }?.title
-                                    replaceTabs(
-                                        snapshot.update(
-                                            tabId,
+
+                                    override fun shouldInterceptRequest(
+                                        view: WebView,
+                                        request: WebResourceRequest,
+                                    ): WebResourceResponse? {
+                                        if (!shouldBlockBrowserTracker(request.url.toString(), blockTrackers.get())) {
+                                            return null
+                                        }
+                                        return WebResourceResponse(
+                                            "text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)),
+                                        )
+                                    }
+
+                                    override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                                        val snapshot = tabsRef[0]
+                                        if (BrowserWebViewCallbackPolicy.appliesToActiveChrome(tabId, snapshot.activeId)) {
+                                            loadFailure = null
+                                            canForward = view.canGoForward()
+                                            currentUrl = url
+                                            if (!addressFocused) address = TextFieldValue(url)
+                                        }
+                                        val existingTitle = snapshot.tabs.firstOrNull { it.id == tabId }?.title
+                                        replaceTabs(
+                                            snapshot.update(
+                                                tabId,
+                                                url,
+                                                BrowserWebViewCallbackPolicy.resolvedTabTitle(view.title, existingTitle, url),
+                                            ),
+                                        )
+                                    }
+
+                                    override fun onPageFinished(view: WebView, url: String) {
+                                        val snapshot = tabsRef[0]
+                                        if (BrowserWebViewCallbackPolicy.appliesToActiveChrome(tabId, snapshot.activeId)) {
+                                            canForward = view.canGoForward()
+                                            currentUrl = url
+                                            if (!addressFocused) address = TextFieldValue(url)
+                                        }
+                                        val existingTitle = snapshot.tabs.firstOrNull { it.id == tabId }?.title
+                                        val title = BrowserWebViewCallbackPolicy.resolvedTabTitle(
+                                            view.title,
+                                            existingTitle,
                                             url,
-                                            BrowserWebViewCallbackPolicy.resolvedTabTitle(view.title, existingTitle, url),
-                                        ),
-                                    )
-                                }
-
-                                override fun onPageFinished(view: WebView, url: String) {
-                                    val snapshot = tabsRef[0]
-                                    if (BrowserWebViewCallbackPolicy.appliesToActiveChrome(tabId, snapshot.activeId)) {
-                                        currentUrl = url
-                                        if (!addressFocused) address = TextFieldValue(url)
-                                    }
-                                    val existingTitle = snapshot.tabs.firstOrNull { it.id == tabId }?.title
-                                    val title = BrowserWebViewCallbackPolicy.resolvedTabTitle(
-                                        view.title,
-                                        existingTitle,
-                                        url,
-                                    )
-                                    replaceTabs(snapshot.update(tabId, url, title))
-                                    if (snapshot.tabs.any { it.id == tabId }) {
-                                        recordVisit(url, title, tabIsPrivate)
-                                    }
-                                }
-
-                                override fun onReceivedError(
-                                    view: WebView,
-                                    request: WebResourceRequest,
-                                    error: WebResourceError,
-                                ) {
-                                    if (!BrowserWebViewCallbackPolicy.appliesToActiveLoadFailure(
-                                            tabId,
-                                            tabsRef[0].activeId,
-                                            request.isForMainFrame,
                                         )
-                                    ) return
-                                    loadFailure = BrowserLoadFailure(
-                                        request.url.toString(),
-                                        browserFailureMessage(error.errorCode, error.description?.toString()),
-                                    )
-                                }
-
-                                override fun onReceivedHttpError(
-                                    view: WebView,
-                                    request: WebResourceRequest,
-                                    errorResponse: WebResourceResponse,
-                                ) {
-                                    if (errorResponse.statusCode < 400) {
-                                        return
+                                        replaceTabs(snapshot.update(tabId, url, title))
+                                        if (snapshot.tabs.any { it.id == tabId }) {
+                                            recordVisit(url, title, tabIsPrivate)
+                                        }
                                     }
-                                    if (!BrowserWebViewCallbackPolicy.appliesToActiveLoadFailure(
-                                            tabId,
-                                            tabsRef[0].activeId,
-                                            request.isForMainFrame,
+
+                                    override fun onReceivedError(
+                                        view: WebView,
+                                        request: WebResourceRequest,
+                                        error: WebResourceError,
+                                    ) {
+                                        if (!BrowserWebViewCallbackPolicy.appliesToActiveLoadFailure(
+                                                tabId,
+                                                tabsRef[0].activeId,
+                                                request.isForMainFrame,
+                                            )
+                                        ) return
+                                        loadFailure = BrowserLoadFailure(
+                                            request.url.toString(),
+                                            browserFailureMessage(error.errorCode, error.description?.toString()),
                                         )
-                                    ) return
-                                    loadFailure = BrowserLoadFailure(
-                                        request.url.toString(),
-                                        "The page returned error ${errorResponse.statusCode}.",
-                                    )
+                                    }
+
+                                    override fun onReceivedHttpError(
+                                        view: WebView,
+                                        request: WebResourceRequest,
+                                        errorResponse: WebResourceResponse,
+                                    ) {
+                                        if (errorResponse.statusCode < 400) {
+                                            return
+                                        }
+                                        if (!BrowserWebViewCallbackPolicy.appliesToActiveLoadFailure(
+                                                tabId,
+                                                tabsRef[0].activeId,
+                                                request.isForMainFrame,
+                                            )
+                                        ) return
+                                        loadFailure = BrowserLoadFailure(
+                                            request.url.toString(),
+                                            "The page returned error ${errorResponse.statusCode}.",
+                                        )
+                                    }
+                                }
+                                webView = this
+                                webViews[tabId] = this
+                                loadUrl(currentUrl!!)
+                                if (BrowserWebViewCallbackPolicy.shouldConsumePendingNavigation(pendingNavigation, tabId)) {
+                                    pendingNavigation = null
                                 }
                             }
-                            webView = this
-                            webViews[tabId] = this
-                            loadUrl(currentUrl!!)
-                            if (BrowserWebViewCallbackPolicy.shouldConsumePendingNavigation(pendingNavigation, tabId)) {
+                            hostPrivateBrowserWebView(context, hosted)
+                        },
+                        update = { host ->
+                            val view = host.getChildAt(0) as WebView
+                            webView = view
+                            val visibleId = tabs.activeId
+                            applyBrowserWebViewDisplayMode(view, tabs.active.desktopSite)
+                            val pending = pendingNavigation
+                            BrowserWebViewCallbackPolicy.urlToLoadOnComposeUpdate(pending, visibleId, view.url)
+                                ?.let(view::loadUrl)
+                            if (BrowserWebViewCallbackPolicy.shouldConsumePendingNavigation(pending, visibleId)) {
                                 pendingNavigation = null
                             }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    ) }
+                    loadFailure?.let { failure ->
+                        BrowserFailureCard(failure.message) {
+                            loadFailure = null
+                            webView?.reload()
                         }
-                        hostPrivateBrowserWebView(context, hosted)
-                    },
-                    update = { host ->
-                        val view = host.getChildAt(0) as WebView
-                        webView = view
-                        val visibleId = tabs.activeId
-                        applyBrowserWebViewDisplayMode(view, tabs.active.desktopSite)
-                        val pending = pendingNavigation
-                        BrowserWebViewCallbackPolicy.urlToLoadOnComposeUpdate(pending, visibleId, view.url)
-                            ?.let(view::loadUrl)
-                        if (BrowserWebViewCallbackPolicy.shouldConsumePendingNavigation(pending, visibleId)) {
-                            pendingNavigation = null
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                ) }
-                loadFailure?.let { failure ->
-                    BrowserFailureCard(failure.message) {
-                        loadFailure = null
-                        webView?.reload()
                     }
                 }
             }
+            if (addressFocused) {
+                Box(Modifier.fillMaxSize().background(SdmBackground).zIndex(1f).clickable(
+                    remember { MutableInteractionSource() }, indication = null, onClick = ::hideAddressChrome
+                ))
             }
-            if (addressSuggestions.isNotEmpty()) {
+            val page = currentUrl?.takeIf { addressFocused && address.text.isEmpty() }
+            if (addressFocused) {
                 BrowserAddressSuggestionSurface(
-                    entries = addressSuggestions,
+                    input = address.text,
+                    onSubmit = { navigate(address.text) },
+                    onFill = { value -> address = TextFieldValue(value, TextRange(value.length)) },
+                    favorites = if (tabs.active.isPrivate) emptyList() else bookmarks.filter { it.favorite },
+                    open = { navigate(it, exactUrl = true) },
+                    currentPage = {
+                        page?.let { url ->
+                            CurrentPageActions(tabs.active.title, url,
+                                share = { share(url) },
+                                copy = { clipboard.setPrimaryClip(ClipData.newPlainText("Link", url)) },
+                                edit = {
+                                    addressFocusRequester.requestFocus()
+                                    address = TextFieldValue(url, TextRange(url.length))
+                                    keyboardController?.show()
+                                })
+                        }
+                    },
+                    entries = addressSuggestions.filterNot { it.url == page },
+                    searches = searchSuggestions,
+                    onSearch = { navigate(BrowserSearchEngine.Google.searchUrl(it), exactUrl = true) },
                     onSelect = ::selectAddressSuggestion,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -634,6 +735,7 @@ internal fun BrowserScreen(
                 )
             }
         }
+
     }
 
     DisposableEffect(Unit) {
@@ -658,15 +760,30 @@ internal fun BrowserScreen(
         }
     }
 
-    if (tabsOpen) {
-        BrowserTabsSheet(
-            snapshot = tabs,
-            onSelect = ::selectTab,
-            onClose = ::closeTab,
-            onNewTab = { addTab(false) },
-            onNewPrivateTab = { addTab(true) },
-            onDismiss = { tabsOpen = false },
-        )
+    if (tabsOpen) BrowserTabOverview(tabs, webViews, ::selectTab, ::closeTab, ::addTab) { tabsOpen = false }
+    fun closeLibrary() { libraryOpen = false; addFavorite = false }
+    if (libraryOpen) BookmarkSheet(bookmarks, addFavorite, ::closeLibrary, ::saveBookmarks) {
+        closeLibrary()
+        navigate(it, true)
+    }
+    linkTarget?.let { link ->
+        BrowserLinkSheet(link, close = { linkTarget = null }, download = {
+            linkTarget = null
+            val ua = webView?.settings?.userAgentString
+            val request = BrowserDownloadHandoffPolicy.fromUserSelectedWebViewDownload(link, ua, null, null, -1L)
+            onDownloadRequested(request.copy(requestContext = ScopedRequestContext(
+                originUrl = link, cookie = CookieManager.getInstance().getCookie(link),
+                userAgent = ua, referer = currentUrl, isPrivate = tabs.active.isPrivate,
+            )))
+        }, openTab = { privateTab ->
+            linkTarget = null
+            addTab(privateTab)
+            navigate(link, true)
+        }, copy = {
+            linkTarget = null
+            clipboard.setPrimaryClip(ClipData.newPlainText("Link", link))
+            onToast("Link copied")
+        }, share = { linkTarget = null; share(link) })
     }
     if (settingsOpen) {
         BrowserSettingsSheet(
@@ -720,200 +837,5 @@ private fun BrowserFailureCard(message: String, retry: () -> Unit) {
                 modifier = Modifier.padding(top = 18.dp).height(38.dp),
             ) { Text("Try again", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
         }
-    }
-}
-
-@Composable
-private fun BrowserTabsSheet(
-    snapshot: BrowserTabsSnapshot,
-    onSelect: (String) -> Unit,
-    onClose: (String) -> Unit,
-    onNewTab: () -> Unit,
-    onNewPrivateTab: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetHost = rememberSdmSheetHost()
-    val motion = rememberSdmSheetMotion(sheetHost.visible)
-    var panelHeight by remember { mutableIntStateOf(0) }
-    val extraTravel = with(LocalDensity.current) { 24.dp.toPx() }
-    fun closeThen(action: () -> Unit) {
-        sheetHost.dismissThen(action)
-    }
-    Dialog(
-        onDismissRequest = { closeThen(onDismiss) },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        DisableDialogWindowDim()
-        Box(
-            Modifier.fillMaxSize().statusBarsPadding().background(sdmSheetScrim(motion.scrim))
-                .clickable { closeThen(onDismiss) },
-        ) {
-            Surface(
-                color = sdmColor(0xFF17181A, 0xFFFFFFFF),
-                contentColor = SdmText,
-                shape = RoundedCornerShape(22.dp),
-                border = BorderStroke(1.dp, SdmGold.copy(alpha = .35f)),
-                shadowElevation = 18.dp,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, bottom = designOverlayBottomInset()).widthIn(max = 560.dp)
-                    .onSizeChanged { panelHeight = it.height }
-                    .sdmSheetPanel(motion, panelHeight, extraTravel)
-                    .clickable {},
-            ) {
-                Column(Modifier.padding(17.dp)) {
-                    Box(
-                        Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp)
-                            .size(width = 42.dp, height = 4.dp)
-                            .background(sdmColor(0xFF514F48, 0xFFB8B2A7), CircleShape),
-                    )
-                    Row(verticalAlignment = Alignment.Top) {
-                        Column(Modifier.weight(1f)) {
-                            Text("OPEN PAGES", color = SdmGoldHigh, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.43.sp)
-                            Text("Your tabs", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
-                            Text("Switch, close, or start a new browsing session.", color = SdmMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
-                        }
-                        Box(
-                            Modifier.size(40.dp).background(sdmColor(0xFF222326, 0xFFECE8DF), RoundedCornerShape(12.dp)).clickable { closeThen(onDismiss) },
-                            contentAlignment = Alignment.Center,
-                        ) { Text("×", color = SdmMuted, fontSize = 22.sp) }
-                    }
-                    Column(
-                        Modifier.padding(top = 16.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        snapshot.tabs.chunked(2).forEach { pair ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                pair.forEach { tab ->
-                                    BrowserTabCard(
-                                        tab = tab,
-                                        active = tab.id == snapshot.activeId,
-                                        canClose = snapshot.tabs.size > 1,
-                                        onSelect = { closeThen { onSelect(tab.id) } },
-                                        onClose = { onClose(tab.id) },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            val newTabBorder = SdmGold.copy(alpha = .35f)
-                            Box(
-                                Modifier.weight(1f).heightIn(min = 144.dp)
-                                    .background(sdmColor(0xFF121315, 0xFFFBFAF6), RoundedCornerShape(16.dp))
-                                    .drawBehind {
-                                        drawRoundRect(
-                                            color = newTabBorder,
-                                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()),
-                                            style = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))),
-                                        )
-                                    }
-                                    .clickable { closeThen(onNewTab) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Box(Modifier.size(40.dp).background(sdmColor(0xFF252318, 0xFFF2EAD2), CircleShape), contentAlignment = Alignment.Center) {
-                                        Text("+", color = SdmGoldHigh, fontSize = 24.sp)
-                                    }
-                                    Text("New tab", color = SdmText, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
-                                    Text("Start browsing", color = SdmMuted, fontSize = 8.sp, modifier = Modifier.padding(top = 5.dp))
-                                }
-                            }
-                            Spacer(Modifier.weight(1f))
-                        }
-                        Surface(onClick = { closeThen(onNewPrivateTab) }, color = Color.Transparent, contentColor = SdmText,
-                            shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, SdmLine),
-                            modifier = Modifier.fillMaxWidth().height(50.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                                Icon(SdmIcons.PrivateTab, null, modifier = Modifier.size(16.dp))
-                                Text("New private tab", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 7.dp))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BrowserTabCard(
-    tab: BrowserTab,
-    active: Boolean,
-    canClose: Boolean,
-    onSelect: () -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier,
-) {
-    Surface(
-        onClick = onSelect,
-        color = sdmColor(0xFF111214, 0xFFFBFAF6),
-        contentColor = SdmText,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, if (active) SdmGold else SdmLine),
-        modifier = modifier.height(145.dp),
-    ) {
-        Column(Modifier.padding(8.dp)) {
-            Box(
-                Modifier.fillMaxWidth().height(92.dp)
-                    .background(sdmColor(0xFF080909, 0xFFECE8DF), RoundedCornerShape(11.dp)),
-            ) {
-                Column(Modifier.fillMaxSize().padding(7.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.fillMaxWidth().height(9.dp).background(sdmColor(0xFF27292D, 0xFFD8D2C4), RoundedCornerShape(5.dp)))
-                    Box(Modifier.fillMaxWidth().weight(1f).background(if (tab.id == "tab-2") sdmColor(0xFF1B1B1D, 0xFFFFFFFF) else sdmColor(0xFF171812, 0xFFFFF8E5), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                        Text(when (tab.id) { "tab-1" -> "SD"; "tab-2" -> "A"; else -> if (tab.isPrivate) "P" else tab.title.take(1).uppercase() }, color = if (tab.id == "tab-2") sdmColor(0xFFDDDDDD, 0xFF181713) else SdmGoldHigh, fontSize = 17.sp, fontWeight = FontWeight.Black)
-                    }
-                    Box(Modifier.fillMaxWidth().height(17.dp).background(sdmColor(0xFF24262A, 0xFFD8D2C4), RoundedCornerShape(5.dp)))
-                }
-                if (canClose) {
-                    Box(
-                        Modifier.align(Alignment.TopEnd).padding(4.dp).size(27.dp).background(Color(0xB8080808), CircleShape).clickable(onClick = onClose),
-                        contentAlignment = Alignment.Center,
-                    ) { Text("×", color = Color(0xFFDDDDDD), fontSize = 18.sp) }
-                }
-            }
-            Text(tab.title, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 2.dp, top = 7.dp))
-            Text(tab.url?.substringAfter("://")?.substringBefore('/') ?: "Ready to browse", color = SdmMuted, fontSize = 8.sp, maxLines = 1, modifier = Modifier.padding(start = 2.dp, top = 3.dp))
-        }
-    }
-}
-
-@Composable
-private fun BrowserLanding(isPrivate: Boolean, onOpen: (String) -> Unit) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 36.dp, bottom = 112.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            Modifier.size(58.dp).background(sdmColor(0xFF14140F, 0xFFF2EAD2), CircleShape).border(1.dp, SdmGold.copy(alpha = .48f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) { Text("SD", color = SdmGoldHigh, fontSize = 22.sp, fontWeight = FontWeight.Black) }
-        Spacer(Modifier.height(12.dp))
-        Text(if (isPrivate) "Browse privately." else "Start browsing.", color = SdmText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(
-            if (isPrivate) "A focused private browser built into SDM." else "A focused browser built into SDM.",
-            color = SdmMuted,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(top = 7.dp),
-        )
-        Spacer(Modifier.height(24.dp))
-        Text("QUICK ACCESS", color = SdmMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.43.sp, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickTile("V", "Vimeo", "https://vimeo.com", Modifier.weight(1f), onOpen)
-            QuickTile("A", "Archive", "https://archive.org", Modifier.weight(1f), onOpen)
-            QuickTile("S", "Sound", "https://soundcloud.com", Modifier.weight(1f), onOpen)
-        }
-    }
-}
-
-@Composable
-private fun QuickTile(letter: String, label: String, url: String, modifier: Modifier, onOpen: (String) -> Unit) {
-    Column(modifier.height(76.dp).clickable { onOpen(url) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Box(Modifier.size(46.dp).background(sdmColor(0xFF211F16, 0xFFF2EAD2), CircleShape).border(1.dp, SdmLine, CircleShape), contentAlignment = Alignment.Center) {
-                Text(letter, color = SdmGoldHigh, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(label, fontSize = 10.sp)
     }
 }

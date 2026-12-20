@@ -86,7 +86,7 @@ internal fun resolveStartupBrowserSession(
             return BrowserPersistedSession(listOf(tab), tab.id, nextTabOrdinal = 2)
         }
         val initial = initialBrowserTabs()
-        return BrowserPersistedSession(initial.tabs, initial.activeId, nextTabOrdinal = 3)
+        return BrowserPersistedSession(initial.tabs, initial.activeId, nextTabOrdinal = 2)
     }
     val restored = persisted?.takeIf { it.tabs.isNotEmpty() }?.let { session ->
         val activeId = persistableActiveId(session.tabs, session.activeId) ?: session.tabs.first().id
@@ -178,6 +178,20 @@ internal class BrowserPreferencesStore internal constructor(
                 encodeBrowserSession(session.tabs, session.activeId, session.nextTabOrdinal),
             )
             .apply()
+    }
+
+    fun readBookmarks(): List<BrowserBookmark> = runCatching {
+        val array = org.json.JSONArray(preferences.getString("bookmarks", "[]"))
+        List(array.length()) { index ->
+            val item = array.getJSONObject(index)
+            BrowserBookmark(item.getString("url"), item.getString("title"), item.optBoolean("favorite"))
+        }.filter { bookmarkUrl(it.url) != null }
+    }.getOrDefault(emptyList())
+
+    fun writeBookmarks(items: List<BrowserBookmark>) {
+        val array = org.json.JSONArray()
+        items.forEach { array.put(org.json.JSONObject().put("url", it.url).put("title", it.title).put("favorite", it.favorite)) }
+        preferences.edit().putString("bookmarks", array.toString()).apply()
     }
 
     fun readHistory(): List<BrowserHistoryEntry> =

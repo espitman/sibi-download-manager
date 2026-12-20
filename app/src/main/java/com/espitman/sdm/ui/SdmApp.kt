@@ -146,7 +146,6 @@ fun SdmApp(
     var toastMessage by remember { mutableStateOf("") }
     var toastVisible by remember { mutableStateOf(false) }
     var toastSequence by remember { mutableIntStateOf(0) }
-    var browserPrivateMode by remember { mutableStateOf(true) }
     WebFileHandoffSheet { toastMessage = it; toastSequence++ }
     LaunchedEffect(toastSequence) {
         if (toastSequence > 0) {
@@ -183,12 +182,7 @@ fun SdmApp(
                     ) { targetDestination ->
                         when (targetDestination) {
                             Destination.Downloads, Destination.Add -> DownloadsTopBar(downloadsUiState)
-                            Destination.Browser -> AppHeader(
-                                "Browser",
-                                privateMode = browserPrivateMode,
-                                showSearch = false,
-                                showMore = false,
-                            )
+                            Destination.Browser -> Unit // Browser owns its toolbar and start page header.
                             Destination.Files -> FilesTopBar(
                                 uiState = filesUiState,
                                 onToast = { toastMessage = it; toastSequence++ },
@@ -230,7 +224,6 @@ fun SdmApp(
                                 },
                             ) }
                             Destination.Browser -> BrowserScreen(
-                                showHeader = false,
                                 requestedUrl = browserSignInUrl,
                                 onDownloadRequested = { request ->
                                     if (browserRepairTarget != null) browserRepairRequest = request
@@ -238,7 +231,6 @@ fun SdmApp(
                                     else { browserDownloadRequest = request; showAddDownload = true }
                                 },
                                 onOpenDownloads = { destination = Destination.Downloads },
-                                onActivePrivacyChange = { browserPrivateMode = it },
                                 onToast = { toastMessage = it; toastSequence++ },
                             )
                             Destination.Files -> FilesScreen(
@@ -340,6 +332,7 @@ internal fun AppHeader(
     showSort: Boolean = false,
     showSearch: Boolean = true,
     showMore: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
     onSearch: () -> Unit = {},
 ) {
     val actions = appHeaderActions(
@@ -389,6 +382,7 @@ internal fun AppHeader(
                     HeaderAction(SdmIcons.More, "More options")
                 }
             }
+            trailing?.invoke()
         }
         HorizontalDivider(thickness = 1.dp, color = SdmGold.copy(alpha = .14f))
     }
@@ -401,13 +395,15 @@ private fun HeaderAction(icon: ImageVector, description: String, onClick: () -> 
     }
 }
 
+internal val BottomNavigationHeight = 108.dp
+
 @Composable
 internal fun BottomNavigation(selected: Destination, onSelect: (Destination) -> Unit, modifier: Modifier = Modifier) {
     val inactive = sdmColor(0xFF898C8F, 0xFF77736A)
     val background = SdmSurface
     val edge = sdmColor(0x35D4AF37, 0x304B4431)
     val bottomInset = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
-    Box(modifier.fillMaxWidth().height(108.dp + bottomInset)) {
+    Box(modifier.fillMaxWidth().height(BottomNavigationHeight + bottomInset)) {
         Canvas(Modifier.fillMaxSize()) {
             val top = 26.dp.toPx()
             val corner = 27.dp.toPx()
@@ -440,7 +436,6 @@ internal fun BottomNavigation(selected: Destination, onSelect: (Destination) -> 
                     val active = selected == item
                     Column(
                         Modifier.weight(1f).height(60.dp).clip(RoundedCornerShape(20.dp))
-                            .background(if (active) SdmGold.copy(alpha = .12f) else Color.Transparent)
                             .clickable { onSelect(item) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
