@@ -1,6 +1,14 @@
 package com.espitman.sdm.ui
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
+import kotlin.math.sign
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -69,17 +77,24 @@ internal fun BrowserTabOverview(snapshot: BrowserTabsSnapshot, views: Map<String
                         if (tab.isPrivate || tab.url == null) null else views[tab.id]?.preview()
                     }
                     val shape = RoundedCornerShape(16.dp)
-                    Column(Modifier.clip(shape).background(SdmSurface)
-                        .border(1.dp, if (tab.id == snapshot.activeId) SdmGold else SdmLine, shape)
-                        .clickable { select(tab.id) }.padding(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(tab.title, Modifier.weight(1f).padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            IconButton({ close(tab.id) }, Modifier.size(38.dp)) { Icon(SdmIcons.Close, "Close ${tab.title}", Modifier.size(16.dp)) }
-                        }
-                        Box(Modifier.fillMaxWidth().aspectRatio(.94f).clip(RoundedCornerShape(12.dp)).background(SdmSurfaceAlt),
-                            contentAlignment = Alignment.Center) {
-                            if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
-                            else Icon(if (tab.isPrivate) SdmIcons.Lock else SdmIcons.Browser, null, Modifier.size(30.dp), tint = SdmGoldHigh)
+                    SwipeableTab(
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = null, placementSpec = tween(200), fadeOutSpec = null,
+                        ),
+                        onClose = { close(tab.id) },
+                    ) {
+                        Column(Modifier.clip(shape).background(SdmSurface)
+                            .border(1.dp, if (tab.id == snapshot.activeId) SdmGold else SdmLine, shape)
+                            .clickable { select(tab.id) }.padding(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(tab.title, Modifier.weight(1f).padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                IconButton({ close(tab.id) }, Modifier.size(38.dp)) { Icon(SdmIcons.Close, "Close ${tab.title}", Modifier.size(16.dp)) }
+                            }
+                            Box(Modifier.fillMaxWidth().aspectRatio(.94f).clip(RoundedCornerShape(12.dp)).background(SdmSurfaceAlt),
+                                contentAlignment = Alignment.Center) {
+                                if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                                else Icon(if (tab.isPrivate) SdmIcons.Lock else SdmIcons.Browser, null, Modifier.size(30.dp), tint = SdmGoldHigh)
+                            }
                         }
                     }
                 }
@@ -87,6 +102,38 @@ internal fun BrowserTabOverview(snapshot: BrowserTabsSnapshot, views: Map<String
             Spacer(Modifier.height(14.dp))
             BrowserPrimary(if (privateMode) "New private tab" else "New tab", SdmIcons.Add) { create(privateMode) }
         }
+    }
+}
+
+@Composable
+private fun SwipeableTab(modifier: Modifier, onClose: () -> Unit, content: @Composable () -> Unit) {
+    var offset by remember { mutableFloatStateOf(0f) }
+    var target by remember { mutableStateOf<Float?>(null) }
+    val close by rememberUpdatedState(onClose)
+    val exitDistance = 1.25f
+    LaunchedEffect(target) {
+        val end = target ?: return@LaunchedEffect
+        animate(offset, end, animationSpec = tween(160)) { value, _ -> offset = value }
+        if (end != 0f) close() else target = null
+    }
+    // Keep the moving card above both columns until it settles or exits.
+    Box(modifier.zIndex(if (offset != 0f) 1f else 0f).pointerInput(Unit) {
+        detectHorizontalDragGestures(
+            onDragCancel = { if (target == null) target = 0f },
+            onDragEnd = {
+                if (target == null) {
+                    target = if (abs(offset) >= .35f) offset.sign * exitDistance else 0f
+                }
+            },
+        ) { change, distance ->
+            change.consume()
+            if (target == null) offset = (offset + distance / size.width).coerceIn(-exitDistance, exitDistance)
+        }
+    }) {
+        Box(Modifier.graphicsLayer {
+            translationX = size.width * offset
+            alpha = 1f - abs(offset) / exitDistance
+        }) { content() }
     }
 }
 
