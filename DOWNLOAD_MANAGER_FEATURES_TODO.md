@@ -296,4 +296,4 @@ Tutorial chapter continuation — 2026-11-01: intermediate Choose a chapter offe
 
 Code changes: automatic bounded partial wake lock for active transfers; sticky foreground service; service-side interrupted-download recovery without launching MainActivity. Manual pauses and future schedules remain excluded from automatic dispatch. The retired Always keep active preference remains absent.
 
-- [ ] On the Xiaomi release build, verify Home/minimize and screen-off continuity for a real HTTP download and torrent; inspect foreground service, wake-lock lifecycle, exact saved bytes, process-restart recovery, manual-pause preservation and no stuck “Next in queue” state. Physical verification is pending; the user requested code-only work while the phone is unavailable. Do not use the other user's emulator.
+- [x] SDM-F037 — Verified HTTP and torrent background transfers on Xiaomi with release build 0.2.86. [Physical test results and scope](docs/background-download-validation.md).
