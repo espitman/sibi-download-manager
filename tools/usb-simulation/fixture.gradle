@@ -1,0 +1,11 @@
+// Only the explicit simulation build includes this runner. Keep normal APK outputs separate.
+beforeProject { p ->
+    if (p.path == ':app') {
+        p.layout.buildDirectory.set(p.file('build/usb-simulation'))
+        p.pluginManager.withPlugin('com.android.application') {
+            def fixture = p.rootProject.file('tools/usb-simulation')
+            p.android.sourceSets.debug.java.srcDir(new File(fixture, 'src'))
+            p.android.sourceSets.debug.manifest.srcFile(new File(fixture, 'AndroidManifest.xml'))
+        }
+    }
+}

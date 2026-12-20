@@ -248,6 +248,84 @@ class DurablePublicationTest {
         assertFalse(compare("goo"))
     }
 
+    /** Opt in only with two disposable image mounts. The normal suite uses a small fixture. */
+    @Test fun filesystemCopyAndRecovery() = runBlocking {
+        val fat = System.getenv("SDM_TEST_FAT32")?.let(::File)
+        val ex = System.getenv("SDM_TEST_EXFAT")?.let(::File)
+        require((fat == null) == (ex == null))
+        val size = if (fat == null) 1024L * 1024 + 17 else (1L shl 32) + 17
+        val fixture = java.util.UUID.randomUUID().toString()
+        val targetEx = File(ex ?: dir, fixture)
+        val targetFat = fat?.let { File(it, fixture) }
+        if (fat != null) {
+            require(java.nio.file.Files.getFileStore(fat.toPath()).type() == "msdos")
+            require(java.nio.file.Files.getFileStore(ex!!.toPath()).type() == "exfat")
+        }
+        java.io.RandomAccessFile(part, "rw").use {
+            it.setLength(size)
+            it.writeUTF("start")
+            it.seek(size / 2)
+            it.writeUTF("middle")
+            it.seek(size - 8)
+            it.writeUTF("end")
+        }
+        fun hash(file: File): String {
+            val sha = java.security.MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(256 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    sha.update(buffer, 0, n)
+                }
+            }
+            return sha.digest().joinToString("") { "%02x".format(it) }
+        }
+        val expected = hash(part)
+        var requests = 0
+        suspend fun transfer(file: File, initial: Download): Download {
+            fake.inspections[requireNotNull(initial.destinationTreeUri)] = UserTreeInspection(UserTreeState.Writable, "USB")
+            val volume = object : UserTreeAccess by fake {
+                override fun writeWithProgress(documentUri: String, source: File, report: (Int) -> Unit) {
+                    java.nio.file.Files.newOutputStream(file.toPath(), java.nio.file.StandardOpenOption.CREATE_NEW).use { out ->
+                        source.inputStream().use { copyReportingProgress(it, out, size, report) }
+                    }
+                }
+                override fun verifyDocument(documentUri: String, source: File, interrupted: Boolean) =
+                    file.length() == size && hash(file) == expected
+            }
+            val pub = SafDownloadDestinationPublisher(volume,
+                SaveLocationCoordinator(SaveLocationStore(InMemoryPreferences()), FakeTreeUriGrantStore(), volume), { dir })
+            val client = okhttp3.OkHttpClient.Builder().addInterceptor {
+                requests++
+                throw IOException("Unexpected HTTP request")
+            }.build()
+            val repo = Store(initial.copy(state = DownloadState.QUEUED, error = null, failedAtEpochMillis = null))
+            DownloadTransferEngine(okHttpClient = client, destinationPublisher = pub)
+                .executeTransfer(initial.id, initial.url, part, repo)
+            return repo.get(initial.id)!!
+        }
+        var pending = record.copy(downloadedBytes = size, totalBytes = size,
+            publication = Publication(PublicationPhase.RECEIVED, size, false, null))
+        if (targetFat != null) {
+            pending = transfer(targetFat, pending)
+            println("FAT32 bytes=${targetFat.length()} state=${pending.state} error=${pending.error}")
+            assertEquals(DownloadState.FAILED, pending.state)
+            assertTrue(targetFat.length() in 1 until (1L shl 32))
+            assertEquals(expected, hash(part))
+            // The test explicitly selects the other volume and discards the old document reference.
+            pending = pending.copy(destinationTreeUri = tree.replace("1234", "9999"),
+                publication = Publication(PublicationPhase.RECEIVED, size, false, null))
+        }
+        val done = transfer(targetEx, pending)
+        assertEquals(DownloadState.COMPLETED, done.state)
+        assertFalse(part.exists())
+        assertEquals(0, requests)
+        val actual = hash(targetEx)
+        assertEquals(expected, actual)
+        println("bytes=$size source=$expected destination=$actual HTTP=$requests")
+    }
+
     @Test fun streamVerificationRejectsTruncationOrExtraBytes() {
         fun compare(value: String) = identicalStreams(ByteArrayInputStream("file".toByteArray()), ByteArrayInputStream(value.toByteArray()))
         assertTrue(compare("file"))
