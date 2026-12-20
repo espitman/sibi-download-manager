@@ -54,7 +54,7 @@ internal suspend fun publishReceivedFile(
     } else {
         val saf = publisher as? SafDownloadDestinationPublisher ?: error("No document publisher")
         if (!step.matches(local)) throw IOException("Received file is missing or changed")
-        val interrupted = step.phase == PublicationPhase.COPYING
+        val interrupted = step.document != null && step.phase != PublicationPhase.VERIFYING
         if (step.document == null) {
             step = persist(step.copy(phase = PublicationPhase.WAITING))
             val created = saf.reserveDocument(record)

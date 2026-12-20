@@ -10,6 +10,15 @@ object ExternalStorageVolume {
     const val AUTHORITY = "com.android.externalstorage.documents"
     const val PRIMARY_ID = "primary"
 
+    internal fun isRemovableTree(treeUri: String): Boolean {
+        val uri = runCatching { java.net.URI(treeUri) }.getOrNull() ?: return false
+        if (!isExternalStorageAuthority(uri.authority)) return false
+        val document = uri.path?.substringAfter("/tree/", "") ?: return false
+        if (':' !in document) return false
+        val volume = volumeIdFromDocumentId(document) ?: return false
+        return !volume.equals(PRIMARY_ID, ignoreCase = true) && !volume.equals("home", ignoreCase = true)
+    }
+
     fun isExternalStorageAuthority(authority: String?): Boolean =
         authority.equals(AUTHORITY, ignoreCase = true)
 

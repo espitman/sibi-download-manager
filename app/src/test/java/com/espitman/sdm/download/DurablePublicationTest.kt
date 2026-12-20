@@ -26,6 +26,10 @@ class DurablePublicationTest {
     private var bytes = byteArrayOf()
     private val trees = object : UserTreeAccess by fake {
         override fun writeWithProgress(documentUri: String, source: File, report: (Int) -> Unit) {
+            fake.writeError?.let {
+                fake.inspections[tree] = UserTreeInspection(UserTreeState.ProviderUnavailable)
+                throw it
+            }
             bytes = source.readBytes()
             report(100)
         }
@@ -63,6 +67,35 @@ class DurablePublicationTest {
             requestContext = { throw AssertionError("Should never load network credentials") })
         engine.executeTransfer(initial.id, initial.url, part, store)
         return store.get(initial.id)!!
+    }
+
+    @Test fun disconnectedUsbKeepsReceivedBytesAndSharedStatusUntilManualResume() = runBlocking {
+        part.writeText("data")
+        fake.inspections[tree] = UserTreeInspection(UserTreeState.Missing)
+        val waiting = resume(record.copy(publication = Publication(PublicationPhase.RECEIVED, 4, false, null)))
+        assertEquals(DownloadState.PAUSED, waiting.state)
+        assertEquals(PublicationPhase.WAITING_USB, waiting.publication?.phase)
+        assertEquals(tree, waiting.destinationTreeUri)
+        assertEquals("data", part.readText())
+        assertFalse(target.exists())
+        assertTrue(fake.created.isEmpty())
+        val view = com.espitman.sdm.ui.downloadPresentation(waiting, 100, 0, AutomaticRetrySettings(), null, false)
+        assertEquals("Waiting for USB", view.card.trailing)
+        assertEquals(view.card.trailing, view.status)
+        assertEquals("resume", view.command)
+        fake.inspections[tree] = UserTreeInspection(UserTreeState.Writable)
+        assertEquals(DownloadState.COMPLETED, resume(waiting).state)
+    }
+
+    @Test fun disconnectDuringWritePreservesBothSourceAndDocumentIdentity() = runBlocking {
+        part.writeText("data")
+        fake.writeError = IOException("Disconnected")
+        val waiting = resume(record.copy(publication = Publication(PublicationPhase.RECEIVED, 4, false, null)))
+        assertEquals(DownloadState.PAUSED, waiting.state)
+        assertEquals(PublicationPhase.WAITING_USB, waiting.publication?.phase)
+        assertEquals(fake.created.single().documentUri, waiting.publication?.document)
+        assertEquals("data", part.readText())
+        assertFalse(target.exists())
     }
 
     @Test fun receivedAndWaitingRecoverWithoutNetworkOrSession() = runBlocking {
@@ -137,7 +170,7 @@ class DurablePublicationTest {
             val store = Store(initial)
             DownloadTransferEngine(destinationPublisher = publisher).executeTransfer("save", initial.url, part, store)
             assertEquals(1, server.requestCount)
-            assertEquals(PublicationPhase.entries.toList(), store.phases)
+            assertEquals(listOf(PublicationPhase.RECEIVED, PublicationPhase.WAITING, PublicationPhase.COPYING, PublicationPhase.VERIFYING), store.phases)
             assertEquals(DownloadState.COMPLETED, store.get("save")!!.state)
             assertArrayEquals("data".toByteArray(), bytes)
         }

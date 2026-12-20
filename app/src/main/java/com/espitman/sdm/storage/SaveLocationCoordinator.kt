@@ -71,6 +71,12 @@ class SaveLocationCoordinator(
         storedLabel: String,
         persistRecovery: Boolean,
     ): ResolvedSaveLocation {
+        // An unplugged volume must keep its selection and persisted grant across app restarts.
+        if (ExternalStorageVolume.isRemovableTree(treeUri)) {
+            return ResolvedSaveLocation.userTree(treeUri, storedLabel.ifBlank {
+                SaveLocationLabels.fromTree(treeUri, null)
+            })
+        }
         if (!grants.hasReadWrite(treeUri)) {
             return recover(SaveLocationRecovery.PermissionRevoked, persistRecovery)
         }

@@ -3,7 +3,7 @@ package com.espitman.sdm.domain
 import org.json.JSONObject
 
 /** COMPLETED is represented by DownloadState.COMPLETED, committed with the final destination. */
-enum class PublicationPhase { RECEIVED, WAITING, COPYING, VERIFYING }
+enum class PublicationPhase { RECEIVED, WAITING, WAITING_USB, COPYING, VERIFYING }
 
 data class Publication(
     val phase: PublicationPhase,

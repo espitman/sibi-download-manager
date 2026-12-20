@@ -85,6 +85,7 @@ class SafDownloadDestinationPublisher(
         localFile: File,
         failedTreeUri: String,
     ): PublishedDownloadDestination {
+        if (ExternalStorageVolume.isRemovableTree(failedTreeUri)) throw IOException("Waiting for USB")
         val current = coordinator.current().treeUri
         if (current.isNullOrBlank() || current == failedTreeUri) {
             coordinator.validatePersisted()
@@ -117,6 +118,19 @@ class SafDownloadDestinationPublisher(
             Files.move(localFile.toPath(), target.toPath())
         }
         return target
+    }
+
+    internal fun removableDestinationUnavailable(download: Download): Boolean {
+        val tree = download.destinationTreeUri ?: return false
+        if (!ExternalStorageVolume.isRemovableTree(tree)) return false
+        return try {
+            when (trees.inspectDirectory(tree, download.destinationParentDocumentUri).state) {
+                UserTreeState.Missing, UserTreeState.ProviderUnavailable -> true
+                else -> false
+            }
+        } catch (_: IOException) {
+            true
+        }
     }
 
     internal fun reserveDocument(download: Download): CreatedTreeDocument {

@@ -126,6 +126,9 @@ class SaveLocationDestinationAllocator(
     ): AllocatedDownloadDestination {
         val inspection = trees.inspect(location.treeUri)
         if (inspection.state != UserTreeState.Writable) {
+            if (ExternalStorageVolume.isRemovableTree(location.treeUri)) {
+                throw IOException("Connect USB or choose another folder")
+            }
             coordinator.validatePersisted()
             return AppPrivateDestinationAllocator(appSpecificDirectory).allocate(candidateFileName)
         }

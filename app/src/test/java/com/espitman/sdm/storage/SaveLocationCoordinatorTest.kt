@@ -25,6 +25,19 @@ class SaveLocationCoordinatorTest {
     }
 
     @Test
+    fun disconnectedRemovableDefaultNeverFallsBackToInternalStorage() {
+        val usb = treeUri.replace("primary", "1234-ABCD")
+        store.persistUserTree(usb, "USB")
+        grants.granted.add(usb)
+        assertNull(coordinator.validatePersisted())
+        assertEquals(ActiveSaveLocation.UserTree(usb, "USB"), coordinator.resolveForNewDownload().location)
+        val allocator = SaveLocationDestinationAllocator(coordinator, { error("Unexpected fallback") }, trees)
+        org.junit.Assert.assertThrows(IOException::class.java) { allocator.allocate("test.bin") }
+        assertTrue(usb in grants.granted)
+        assertEquals(usb, store.read().treeUri)
+    }
+
+    @Test
     fun blankPersistedLocationStaysAppSpecific() {
         val resolved = coordinator.resolveForNewDownload()
         assertNull(resolved.recovery)

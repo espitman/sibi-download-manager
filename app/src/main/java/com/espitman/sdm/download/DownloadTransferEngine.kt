@@ -4,6 +4,8 @@ import com.espitman.sdm.data.DownloadRepository
 import com.espitman.sdm.domain.Download
 import com.espitman.sdm.domain.DownloadPauseCause
 import com.espitman.sdm.domain.DownloadState
+import com.espitman.sdm.domain.PublicationPhase
+import com.espitman.sdm.storage.SafDownloadDestinationPublisher
 import com.espitman.sdm.domain.ErrorReportSanitizer
 import com.espitman.sdm.storage.DownloadDestinationPublisher
 import com.espitman.sdm.storage.DownloadDestinationRef
@@ -958,7 +960,15 @@ class DownloadTransferEngine(
             } catch (failure: Exception) {
                 val current = repository.get(downloadId) ?: return
                 if (current.state == DownloadState.DOWNLOADING) {
-                    reportFailure(repository, downloadId, transferFailureMessage(failure, "Could not save received file"))
+                    val step = current.publication
+                    if (step != null && destinationPublisher is SafDownloadDestinationPublisher &&
+                        destinationPublisher.removableDestinationUnavailable(current)
+                    ) {
+                        repository.savePublication(downloadId, step.copy(phase = PublicationPhase.WAITING_USB))
+                        repository.transition(downloadId, DownloadState.PAUSED, validTimestamp(current.updatedAtEpochMillis))
+                    } else {
+                        reportFailure(repository, downloadId, transferFailureMessage(failure, "Could not save received file"))
+                    }
                 }
                 return
             }
