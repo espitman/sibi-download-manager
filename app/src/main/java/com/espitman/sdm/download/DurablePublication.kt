@@ -11,6 +11,8 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 
+internal class UsbBlocked(val reason: PublicationPhase) : IOException("USB destination unavailable")
+
 internal fun Publication.source(destination: File): File =
     if (restart) DownloadPartFile.restartForDestination(destination) else DownloadPartFile.forDestination(destination)
 
@@ -28,6 +30,7 @@ internal suspend fun publishReceivedFile(
     received: File,
     publisher: DownloadDestinationPublisher,
     clock: Clock,
+    usbIssue: (Download) -> PublicationPhase? = { null },
 ) {
     val destination = File(requireNotNull(record.destinationPath))
     val restart = DownloadPartFile.restartForDestination(destination)
@@ -54,6 +57,7 @@ internal suspend fun publishReceivedFile(
     } else {
         val saf = publisher as? SafDownloadDestinationPublisher ?: error("No document publisher")
         if (!step.matches(local)) throw IOException("Received file is missing or changed")
+        usbIssue(record.copy(publication = step))?.let { throw UsbBlocked(it) }
         val interrupted = step.document != null && step.phase != PublicationPhase.VERIFYING
         if (step.document == null) {
             step = persist(step.copy(phase = PublicationPhase.WAITING))

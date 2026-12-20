@@ -57,6 +57,11 @@ object DownloadStateMachine {
         }
 
         return download.copy(
+            publication = download.publication?.let { step ->
+                if (to == DownloadState.QUEUED && step.phase.usbWait)
+                    step.copy(phase = if (step.document == null) PublicationPhase.RECEIVED else PublicationPhase.COPYING)
+                else step
+            },
             state = to,
             failedAtEpochMillis = if (to == DownloadState.FAILED) nowEpochMillis else null,
             error = error,

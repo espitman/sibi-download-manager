@@ -209,6 +209,11 @@ internal fun publicationLabel(download: Download, percent: Int?): String? {
     return when (download.publication?.phase) {
         null -> null
         PublicationPhase.RECEIVED -> "Ready to save"
+        PublicationPhase.USB_ACCESS -> "Regrant USB folder access"
+        PublicationPhase.USB_READ_ONLY -> "USB read-only · Enable writing"
+        PublicationPhase.USB_SPACE -> "USB full · Free up space"
+        PublicationPhase.USB_FOLDER -> "Restore USB folder"
+        PublicationPhase.USB_READY -> "USB ready · Resume"
         PublicationPhase.WAITING_USB -> "Waiting for USB"
         PublicationPhase.WAITING -> "Waiting for destination"
         PublicationPhase.COPYING -> when {

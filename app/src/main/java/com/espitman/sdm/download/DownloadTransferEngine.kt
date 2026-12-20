@@ -77,6 +77,7 @@ class DownloadTransferEngine(
     private val segmentCount: () -> Int = { SegmentedTransferPolicy.INITIAL_SEGMENT_COUNT },
     private val requestContext: (String) -> ScopedRequestContext? = { null },
     private val networkUnavailable: () -> Boolean = { false },
+    private val usbIssue: ((Download) -> PublicationPhase?)? = null,
     private val preserveSegmentsOnPause: () -> Boolean = { false },
 ) {
     private val okHttpClient = okHttpClient.newBuilder()
@@ -954,17 +955,23 @@ class DownloadTransferEngine(
             ?: throw IllegalArgumentException("Download not found: $downloadId")
         if (repository is com.espitman.sdm.data.PublicationStore) {
             try {
-                publishReceivedFile(downloading, repository, tempFile, destinationPublisher, clock)
+                publishReceivedFile(downloading, repository, tempFile, destinationPublisher, clock, usbIssue ?: { null })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 val current = repository.get(downloadId) ?: return
                 if (current.state == DownloadState.DOWNLOADING) {
                     val step = current.publication
-                    if (step != null && destinationPublisher is SafDownloadDestinationPublisher &&
-                        destinationPublisher.removableDestinationUnavailable(current)
-                    ) {
-                        repository.savePublication(downloadId, step.copy(phase = PublicationPhase.WAITING_USB))
+                    val issue = when {
+                        failure is UsbBlocked -> failure.reason
+                        step == null -> null
+                        usbIssue != null -> usbIssue.invoke(current)
+                        destinationPublisher is SafDownloadDestinationPublisher &&
+                            destinationPublisher.removableDestinationUnavailable(current) -> PublicationPhase.WAITING_USB
+                        else -> null
+                    }
+                    if (step != null && issue != null) {
+                        repository.savePublication(downloadId, step.copy(phase = issue))
                         repository.transition(downloadId, DownloadState.PAUSED, validTimestamp(current.updatedAtEpochMillis))
                     } else {
                         reportFailure(repository, downloadId, transferFailureMessage(failure, "Could not save received file"))

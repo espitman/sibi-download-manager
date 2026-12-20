@@ -28,6 +28,11 @@ class MainActivity : ComponentActivity() {
         private val splashLaunchPolicy = SplashLaunchPolicy()
     }
 
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch { com.espitman.sdm.download.checkUsbDestinations(applicationContext) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val showSplash = splashLaunchPolicy.shouldShow(restoredActivity = savedInstanceState != null)

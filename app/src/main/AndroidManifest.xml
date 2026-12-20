@@ -85,6 +85,12 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+        <receiver android:name=".download.UsbReconnectReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_MOUNTED" />
+                <data android:scheme="file" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".download.AutomaticRetryAlarmReceiver" android:exported="false" />
         <receiver android:name=".download.DailyBulkScheduleReceiver" android:exported="false" />
         <provider

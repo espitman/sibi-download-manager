@@ -123,6 +123,7 @@ object AppRepositories {
                     coordinator = saveLocation(appContext),
                     appSpecificDirectory = { AppSpecificDownloadsDirectory.from(appContext) },
                 ),
+                usbIssue = com.espitman.sdm.storage.UsbDestination.android(appContext)::issue,
                 storageCapacity = storageCapacityProbe(appContext),
                 speedLimiter = limiter,
                 individualSpeedLimiter = individual::forDownload,

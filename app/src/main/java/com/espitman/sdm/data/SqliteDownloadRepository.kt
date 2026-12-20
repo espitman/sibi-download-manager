@@ -153,6 +153,10 @@ class SqliteDownloadRepository(
             }
         }
 
+    internal suspend fun replaceUsbWait(expected: Download, next: Download): Download = mutate(expected.id) {
+        if (it == expected) next else it
+    }
+
     override suspend fun savePublication(id: String, step: Publication): Download = mutate(id) { current ->
         check(current.state == DownloadState.DOWNLOADING && !current.isTorrent)
         check(current.totalBytes == null || current.totalBytes == step.bytes)
