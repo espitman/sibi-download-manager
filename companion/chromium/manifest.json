@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "SDM Companion",
-  "version": "1.1.0",
-  "description": "Send a link to SDM on your phone over your local network.",
+  "version": "1.2.0",
+  "description": "Send a link or selected links from Chrome to SDM on your phone.",
   "permissions": [
     "contextMenus",
     "storage",
-    "activeTab"
+    "activeTab",
+    "scripting"
   ],
   "optional_host_permissions": [
     "http://*/*"

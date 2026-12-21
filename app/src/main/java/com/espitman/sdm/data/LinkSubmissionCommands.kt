@@ -10,11 +10,23 @@ import org.json.JSONObject
 internal class LinkSubmissionCommands(private val context: Context) {
     private val repository = AppRepositories.downloads(context)
 
-    suspend fun sendLink(url: String): JSONObject {
-        val request = JSONObject().put("links", JSONArray().put(url)).put("startMode", "now")
-        val row = add(request, null, null, null).getJSONArray("results").getJSONObject(0)
-        require(row.optBoolean("accepted")) { row.optString("error", "Review this link in SDM") }
-        return JSONObject().put("id", row.getString("id"))
+    suspend fun sendLinks(input: JSONObject): JSONObject {
+        val batch = input.has("links")
+        require(batch != input.has("url")) { "Select a link or a list of links" }
+        val links = if (batch) input.getJSONArray("links") else JSONArray().put(input.getString("url"))
+        // Never forward panel-only options such as copy approvals, folders or scheduling.
+        val request = JSONObject().put("links", links).put("startMode", "now")
+        val response = add(request, null, null, null, skipExisting = batch)
+        val rows = response.getJSONArray("results")
+        if (!batch) {
+            val row = rows.getJSONObject(0)
+            require(row.optBoolean("accepted")) { row.optString("error", "Review this link in SDM") }
+            return JSONObject().put("id", row.getString("id"))
+        }
+        val added = response.getInt("added")
+        val skipped = rows.length() - added
+        val message = if (skipped == 0) "Added on phone: $added" else "Added: $added · Not added: $skipped · Check SDM"
+        return JSONObject().put("message", message).put("added", added).put("skipped", skipped)
     }
 
     fun lines(body: JSONObject): List<String> {
@@ -25,7 +37,8 @@ internal class LinkSubmissionCommands(private val context: Context) {
         }
     }
 
-    suspend fun add(body: JSONObject, destination: DestinationAllocator?, schedule: DownloadSchedule?, limit: Long?): JSONObject {
+    suspend fun add(body: JSONObject, destination: DestinationAllocator?, schedule: DownloadSchedule?, limit: Long?,
+        skipExisting: Boolean = false): JSONObject {
         val start = com.espitman.sdm.domain.SubmissionStart.decode(body, defaultNow = true)
         val urls = lines(body)
         val results = JSONArray()
@@ -40,7 +53,7 @@ internal class LinkSubmissionCommands(private val context: Context) {
             return (0 until ids.length()).map { ids.getString(it) }.toSet()
         }
         // Reject stale previews before submitting any row. The coordinator checks again under its lock.
-        require(entries.withIndex().none { (index, entry) ->
+        require(skipExisting || entries.withIndex().none { (index, entry) ->
             !entry.duplicate && requiresCopyDecision(history[entry.url].orEmpty(), approvedIds(index))
         }) { "Choose Skip or Separate copy before adding" }
         for ((index, entry) in entries.withIndex()) {
@@ -51,6 +64,10 @@ internal class LinkSubmissionCommands(private val context: Context) {
                 continue
             }
             val copyIds = approvedIds(index)
+            if (skipExisting && requiresCopyDecision(history[url].orEmpty(), copyIds)) {
+                results.put(JSONObject().put("duplicate", true))
+                continue
+            }
             when (val result = AppRepositories.submissionCoordinator(context).submit(url, start.startNow,
                 deferUntilResumed = start.hold,
                 destinationAllocatorOverride = destination, schedule = schedule, speedLimitBytesPerSecond = limit,

@@ -102,12 +102,13 @@ class WebRouter(
             }
             return commands(request, browser)
         }
-        if (request.method == "GET" && path in setOf("/api/extension/chromium.zip", "/api/extension/firefox.zip")) {
+        if (request.method == "GET" && path == "/api/extension/chromium.zip") {
             val file = path.substringAfterLast('/')
             val resource = asset("companion/$file") ?: return json(404, JSONObject().put("error", "Package unavailable"))
             return LanHttpServer.Response(contentType = "application/zip", body = resource.second,
                 headers = mapOf("Content-Disposition" to "attachment; filename=sdm-$file", "Cache-Control" to "no-store"))
         }
+        if (path.startsWith("/api/extension/")) return json(404, JSONObject().put("error", "Package unavailable"))
         if (request.method == "GET" && path == "/api/browsers") {
             return json(200, JSONObject().put("current", browser.id).put("browsers", JSONArray(access.browsers.value.map {
                 JSONObject().put("id", it.id).put("browser", it.browser).put("address", it.address).put("approvedAt", it.approvedAt).put("linksOnly", it.linksOnly)
@@ -135,7 +136,7 @@ class WebRouter(
         return matches.singleOrNull()?.substringAfter('=')
     }
     companion object {
-        private val extensionOrigin = Regex("chrome-extension://[a-p]{32}|moz-extension://[0-9a-fA-F-]{36}")
+        private val extensionOrigin = Regex("chrome-extension://[a-p]{32}")
         internal fun isExtensionOrigin(origin: String?) = origin != null && extensionOrigin.matches(origin)
 
         fun body(request: LanHttpServer.Request): JSONObject {

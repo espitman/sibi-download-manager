@@ -753,12 +753,10 @@ function numberSetting(key,value,min,max,label) {
   return `<div class="number-stepper"><button type="button" data-number-step="-1" aria-label="Decrease ${escapeText(label)}">−</button><input aria-label="${escapeText(label)}" data-setting="${key}" type="number" min="${min}" max="${max}" step="1" value="${value}"><button type="button" data-number-step="1" aria-label="Increase ${escapeText(label)}">+</button></div>`;
 }
 function companionGuide() {
-  const firefox=browserName()==='Firefox', edge=browserName()==='Edge';
-  const page=edge?'edge://extensions':'chrome://extensions';
-  return `<p class="muted">Right-click a link on this computer to download it on your phone. Use a trusted network. Links travel over local HTTP.</p>
-    <div class="actions">${button(firefox?'Download for Firefox':'Download for Chrome / Edge','companion-package','download','primary')}</div>
+  return `<p class="muted">In Chrome, right-click a link or highlight several links and right-click the selection. Choose Download with SDM. Use a trusted network. Links travel over local HTTP.</p>
+    <div class="actions">${button('Download for Chrome','companion-package','download','primary')}</div>
     <ol><li>Extract the ZIP to a folder you will keep.</li>
-    <li>${firefox?'Open <strong>about:debugging</strong> → This Firefox → Load Temporary Add-on. Select manifest.json. Repeat after restarting Firefox.':`Open <strong>${page}</strong>, enable Developer mode, then choose <strong>Load unpacked</strong> and select the extracted folder.`}</li>
+    <li>Open <strong>chrome://extensions</strong>, enable Developer mode, then choose <strong>Load unpacked</strong> and select the extracted folder.</li>
     <li>Open SDM Companion and choose <strong>Connect to phone</strong>. Approve the request in SDM. If the address changes, open the extension from this tab.</li></ol>
     <p class="muted">This ZIP contains your LAN address. Keep it private. Send links only · Up to 24 hours. To update, replace the extracted files and reload the extension.</p>`;
 }
@@ -1178,11 +1176,10 @@ async function act(action,control=null) {
   if(action==='skip-duplicates'||action==='undo-skip-duplicates')return applyDuplicatePreview(action==='undo-skip-duplicates');
   if(action==='existing-choice')return existingChoice(control);
   if(action==='companion-package'){
-    const family=browserName()==='Firefox'?'firefox':'chromium';
-    const response=await fetch(`/api/extension/${family}.zip`,{headers:state.session?{Authorization:`Bearer ${state.session}`}:{}});
+    const response=await fetch(`/api/extension/chromium.zip`,{headers:state.session?{Authorization:`Bearer ${state.session}`}:{}});
     if(!response.ok)throw new Error('Could not download the extension. Check your connection to SDM.');
     const url=URL.createObjectURL(await response.blob());
-    const link=document.createElement('a');link.href=url;link.download=`sdm-${family}.zip`;link.click();
+    const link=document.createElement('a');link.href=url;link.download=`sdm-chromium.zip`;link.click();
     setTimeout(()=>URL.revokeObjectURL(url),30000);return;
   }
   if(action==='copy-panel-address'){await copyText(location.origin);return toast('Panel address copied');}

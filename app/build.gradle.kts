@@ -72,16 +72,14 @@ dependencies {
 }
 
 // Ship only reviewed extension sources, with no build scripts, keys or developer profiles.
-val companionAssets = layout.buildDirectory.dir("generated/companionAssets")
+val companionAssets = layout.buildDirectory.dir("generated/chromeCompanionAssets")
 android.sourceSets["main"].assets.srcDir(companionAssets)
-val companionPackages = listOf("chromium", "firefox").map { browser ->
-    tasks.register<Zip>("packageSdm" + browser.replaceFirstChar { it.uppercase() }) {
-        from(rootProject.file("companion/shared")) { include("*.js", "*.html", "*.css", "icon*.png") }
-        from(rootProject.file("companion/$browser")) { include("manifest.json") }
-        archiveFileName.set("$browser.zip")
-        destinationDirectory.set(companionAssets.map { it.dir("companion") })
-        isPreserveFileTimestamps = false
-        isReproducibleFileOrder = true
-    }
+val companionPackage = tasks.register<Zip>("packageSdmChromium") {
+    from(rootProject.file("companion/shared")) { include("*.js", "*.html", "*.css", "icon*.png") }
+    from(rootProject.file("companion/chromium")) { include("manifest.json") }
+    archiveFileName.set("chromium.zip")
+    destinationDirectory.set(companionAssets.map { it.dir("companion") })
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
 }
-tasks.named("preBuild") { dependsOn(companionPackages) }
+tasks.named("preBuild") { dependsOn(companionPackage) }

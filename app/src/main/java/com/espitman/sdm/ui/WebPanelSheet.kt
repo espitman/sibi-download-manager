@@ -75,7 +75,7 @@ import com.espitman.sdm.web.WebPanelRuntime
             }
             if (status.running) {
                 Text("SDM COMPANION", color = SdmGoldHigh, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text("On your computer, open the LAN address and go to Settings → Web panel → SDM Companion. The extension includes this LAN address. Open it and choose Connect to phone.", color = SdmMuted, fontSize = 11.sp)
+                Text("In Chrome on your computer, open the LAN address and go to Settings → Web panel → SDM Companion. The extension includes this LAN address. Open it and choose Connect to phone.", color = SdmMuted, fontSize = 11.sp)
                 Text("Send links only · Up to 24 hours · Trusted networks only", color = SdmMuted, fontSize = 10.sp)
             }
             if (browsers.isNotEmpty()) Text("APPROVED BROWSERS", color = SdmGoldHigh, fontSize = 11.sp, fontWeight = FontWeight.Bold)

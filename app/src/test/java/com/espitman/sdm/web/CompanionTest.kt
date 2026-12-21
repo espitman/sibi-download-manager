@@ -53,7 +53,7 @@ class CompanionTest {
         assertEquals(full, saved.single().secret)
         assertEquals(401, call("companion/send", full).status)
         assertEquals(401, call("extension/firefox.zip", method = "GET").status)
-        assertEquals(200, call("extension/firefox.zip", full, method = "GET").status)
+        assertEquals(404, call("extension/firefox.zip", full, method = "GET").status)
         time += 86_400_000
         assertEquals(401, call("companion/send", token).status)
         assertEquals(200, call("extension/chromium.zip", full, method = "GET").status)

@@ -1,4 +1,4 @@
-const ext = globalThis.browser || chrome;
+const ext = chrome;
 const $ = id => document.getElementById(id);
 function lanAddress(raw) {
   const value = raw.trim();

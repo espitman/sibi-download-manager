@@ -257,7 +257,7 @@ class WebAppBridge(context: Context) {
             request.method == "POST" && request.path == "/api/groups" ->
                 WebRouter.json(value = com.espitman.sdm.data.GroupCommands(context).perform(WebRouter.body(request)))
             request.method == "POST" && request.path == "/api/companion/send" ->
-                WebRouter.json(value = submissions.sendLink(WebRouter.body(request).getString("url")))
+                WebRouter.json(value = submissions.sendLinks(WebRouter.body(request)))
             request.method == "POST" && request.path == "/api/downloads/add" -> {
                 val body = WebRouter.body(request)
                 val destination = body.optString("folder").takeIf { it.isNotBlank() }?.let { id ->

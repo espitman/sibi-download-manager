@@ -24,7 +24,7 @@ function fixture(){
 }
 test('only an explicit menu action forwards the selected link and shows the phone ID',async()=>{
   const {events,requests,data}=fixture();
-  assert.deepEqual([...events.menu.contexts],['link']);
+  assert.deepEqual([...events.menu.contexts],['link','selection']);
   await events.click({menuItemId:'other',linkUrl:'https://example.org/'});
   assert.equal(requests.length,0);
   await events.click({menuItemId:'send',linkUrl:'https://example.org/map',pageUrl:'https://private.example/'});
@@ -49,16 +49,16 @@ test('revocation and network failure do not report success or resend',async()=>{
   await events.click(link);
   assert.equal(calls,2);
 });
-test('both packages defer host permissions and have no general tab, history, cookie or download access',()=>{
-  for(const name of ['chromium','firefox']){
+test('Chrome defers host permissions and has no general tab, history, cookie or download access',()=>{
+  for(const name of ['chromium']){
     const m=JSON.parse(fs.readFileSync('companion/'+name+'/manifest.json'));
-    assert.deepEqual(m.permissions,['contextMenus','storage','activeTab']);
+    assert.deepEqual(m.permissions,['contextMenus','storage','activeTab','scripting']);
     assert.equal(m.host_permissions,undefined);
     assert.deepEqual(m.optional_host_permissions,['http://*/*']);
   }
 });
 test('extension listing and toolbar icons resolve to square PNGs of the declared sizes',()=>{
-  for(const name of ['chromium','firefox']){
+  for(const name of ['chromium']){
     const m=JSON.parse(fs.readFileSync('companion/'+name+'/manifest.json'));
     for(const icons of [m.icons,m.action.default_icon]){
       for(const size of [16,32,48,64,128]){
@@ -120,4 +120,31 @@ test('late discovery never overwrites a manual address',async()=>{
   finish({service:'SDM Companion',device:'Old'});
   await done;
   assert.equal(elements.address.value,'http://10.0.0.8');
+});
+
+test('one click sends one array from the selected frame, without page or tab data',async()=>{
+  const {ctx,events,requests}=fixture();
+  ctx.chrome.scripting={executeScript:async ({target,func})=>{
+    assert.equal(target.tabId,75);
+    assert.deepEqual([...target.frameIds],[3]);
+    assert.equal(func.name,'selectedLinks');
+    return [{result:['https://example.org/a','https://example.org/b']}];
+  }};
+  await events.click({menuItemId:'send',selectionText:'Episode 1 Episode 2',frameId:3,
+    pageUrl:'https://private.example',linkUrl:'https://example.org/other'}, {id:75});
+  assert.equal(requests.length,1);
+  assert.deepEqual(JSON.parse(requests[0].options.body),{links:['https://example.org/a','https://example.org/b']});
+});
+test('restricted pages forward only selected URLs and never resend a partial batch',async()=>{
+  const {ctx,events,data}=fixture();
+  const calls=[];
+  ctx.fetch=async(_,options)=>{
+    calls.push(JSON.parse(options.body));
+    return {ok:true,json:async()=>({added:1,skipped:1,message:'One accepted'})};
+  };
+  await events.click({menuItemId:'send',selectionText:'private text file:///tmp/a'});
+  assert.equal(calls.length,0);
+  await events.click({menuItemId:'send',selectionText:'A https://test.example/a\nB http://test.example/b'});
+  assert.deepEqual(calls,[{links:['https://test.example/a','http://test.example/b']}]);
+  assert.equal(data.message,'One accepted');
 });
