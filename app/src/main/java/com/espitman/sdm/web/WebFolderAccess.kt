@@ -63,28 +63,18 @@ internal class WebFolderAccess(
         if (resultCode != Activity.RESULT_OK || uri == null) {
             synchronized(this) { finish(request, "cancelled", "Folder selection cancelled on your phone") }; return@withLock
         }
-        val grants = PersistableTreeUriGrants(context.contentResolver)
-        val hadGrant = grants.hasReadWrite(uri)
-        var committed = false
         try {
-            check(!FolderRenameCoordinator.isPending(context)) { "Finish the pending folder rename first" }
-            require(StorageAccessPolicy.validateTreeUri(uri) is TreeUriValidation.Valid) { "Choose a supported download folder" }
-            check(grants.takeReadWrite(uri, flags) is PersistableGrantResult.Success) { "Could not keep access to this folder" }
-            val inspection = DocumentsContractTreeAccess(context.contentResolver).inspect(uri)
-            check(inspection.state == UserTreeState.Writable) { "Folder is not writable" }
-            val label = inspection.displayName ?: SaveLocationLabels.SELECTED_FOLDER_FALLBACK
-            synchronized(this) {
-                expire()
-                check(records[id]?.state == "pending") { "Folder request expired or was cancelled" }
-                if (request.category == null) saveStore(context).persistUserTree(uri, label)
-                else categoryStore(context).save(request.category, CategoryFolderRule(uri, label))
-                committed = true
-                finish(request, "accepted", "Download folder updated")
+            val storage = StorageSettingsCommands(context, FolderSelections(context), saveStore(context), categoryStore(context))
+            storage.applyPickedFolder(request.category, uri, flags) { commit ->
+                synchronized(this) {
+                    expire()
+                    check(records[id]?.state == "pending") { "Folder request expired or was cancelled" }
+                    commit()
+                    finish(request, "accepted", "Download folder updated")
+                }
             }
         } catch (failure: Exception) {
             synchronized(this) { finish(request, "failed", com.espitman.sdm.domain.ErrorReportSanitizer.sanitize(failure.message, 160).ifBlank { "Could not select folder" }) }
-        } finally {
-            if (!committed && !hadGrant) grants.releaseReadWrite(uri)
         }
     }
 }

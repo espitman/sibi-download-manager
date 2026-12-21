@@ -90,7 +90,8 @@ internal fun ColumnScope.TorrentTab(initialLink: String, onDismiss: () -> Unit, 
     fun add(startNow: Boolean) {
         val value = contents ?: return
         val submit = { run {
-            TorrentSubmission.submit(context, value, selected, seed, startNow, folderUri, folderLabel)
+            val start = com.espitman.sdm.domain.SubmissionStart.fromChoice(startNow)
+            TorrentSubmission.submit(context, value, selected, seed, start.startNow, folderUri, folderLabel, deferUntilResumed = start.hold)
             onToast("Torrent added"); onDismiss()
         } }
         if (startNow) notifications.prepareForForegroundTransfer(submit) else submit()
@@ -208,10 +209,10 @@ internal fun TorrentDetailsSheet(download: Download, onDismiss: () -> Unit, onTr
             Text("↓ ${formatBytes(stats.downloadRate.toLong())}/s   ↑ ${formatBytes(stats.uploadRate.toLong())}/s", color = SdmGold, fontSize = 12.sp)
             Text("Uploaded ${formatBytes(stats.uploaded)} · Share ratio ${"%.2f".format(java.util.Locale.US, stats.ratio)}", color = SdmMuted, fontSize = 12.sp)
             val current = selection
-            if (current != null && download.state != com.espitman.sdm.domain.DownloadState.COMPLETED) {
+            if (current != null && com.espitman.sdm.torrent.canChangeSeed(download)) {
                 TorrentChoice("Seeding", current.seed) {
                     scope.launch {
-                        try { withContext(Dispatchers.IO) { TorrentStore(context).updateSelection(download.id) { it.copy(seed = !current.seed) } }; selection = current.copy(seed = !current.seed) }
+                        try { selection = withContext(Dispatchers.IO) { com.espitman.sdm.torrent.TorrentCommands(context).seed(download.id, !current.seed) } }
                         catch (_: Exception) { error = "Unable to update seeding" }
                     }
                 }

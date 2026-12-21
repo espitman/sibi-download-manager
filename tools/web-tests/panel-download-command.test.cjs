@@ -33,6 +33,22 @@ test('manual retry after a lost reply reuses the command key and never auto disp
 
 test('reordered selection after a lost reply retains the same body and command key',async()=>{
  const x=setup();const first=vm.runInContext("command('priority',['b','a'])",x.c);x.reject(new Error('Connection lost'));await first;
- const original=x.sent[0];x.c.dispatch=(path,body,options)=>{x.sent.push({body:JSON.parse(JSON.stringify(body)),key:options.commandKey});return Promise.resolve({results:[]});};vm.runInContext('api=dispatch',x.c);
+ const original=x.sent[0];assert.deepEqual(original.body.ids,['b','a']);x.c.dispatch=(path,body,options)=>{x.sent.push({body:JSON.parse(JSON.stringify(body)),key:options.commandKey});return Promise.resolve({results:[]});};vm.runInContext('api=dispatch',x.c);
  await vm.runInContext("command('priority',['a','b'])",x.c);assert.deepEqual(x.sent[1].body,original.body);assert.equal(x.sent[1].key,original.key);
+});
+
+test('panel uses phone port bounds and forwards the unchanged draft only after confirmation',async()=>{
+ const {c}=setup(),area={isConnected:true},sent=[];
+ c.document.querySelector=id=>id==='#panel-controls'?area:{value:'9000.5'};
+ c.transport=async(path,body)=>{
+   sent.push([path,body]);
+   return path==='panel'?{port:8080,minimumPort:4000,maximumPort:9500,address:'http://example.org:8080'}:
+     {action:'port',address:'http://example.org:9000'};
+ };
+ await vm.runInContext('api=transport;showModal=()=>{};loadPanelControls()',c);
+ assert.match(area.innerHTML,/min="4000" max="9500"/);
+ await vm.runInContext("act('panel-change-port')",c);
+ assert.equal(sent.length,1);
+ await vm.runInContext("act('panel-confirm',{})",c);
+ assert.deepEqual(JSON.parse(JSON.stringify(sent[1])),['panel/control',{action:'port',port:'9000.5',expectedPort:8080,confirmed:true}]);
 });

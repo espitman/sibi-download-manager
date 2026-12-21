@@ -14,12 +14,22 @@ import java.io.File
 import java.util.UUID
 
 object TorrentResolver {
+    fun checkedLink(raw: String): String {
+        val input = raw.trim()
+        require(input.length in 1..8192 && (TorrentMagnet.isValid(input) ||
+            com.espitman.sdm.domain.DownloadUrl.validate(input) is com.espitman.sdm.domain.DownloadUrlResult.Valid)) {
+            "Enter a magnet link or torrent URL"
+        }
+        return input
+    }
+
     // A cancelled metadata job still has native cleanup to finish. Keep subsequent
     // metadata sessions behind that cleanup, including requests from other browsers.
     private val magnetSessionGate = Mutex()
     suspend fun link(context: Context, raw: String, requestContext: com.espitman.sdm.network.ScopedRequestContext? = null): TorrentContents {
-        if (raw.trim().startsWith("magnet:", true)) return magnet(context, raw)
-        val validated = com.espitman.sdm.domain.DownloadUrl.validate(raw)
+        val link = checkedLink(raw)
+        if (link.startsWith("magnet:", true)) return magnet(context, link)
+        val validated = com.espitman.sdm.domain.DownloadUrl.validate(link)
         require(validated is com.espitman.sdm.domain.DownloadUrlResult.Valid) { "Enter a magnet link or a torrent URL" }
         val client = okhttp3.OkHttpClient.Builder().callTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
             .addNetworkInterceptor(com.espitman.sdm.network.ScopedRequestContextInterceptor()).build()

@@ -117,9 +117,7 @@ internal fun RefreshDownloadLinksSheet(downloads: List<Download>, onDismiss: () 
                 busy = true; error = null
                 scope.launch {
                     try {
-                        val parsed = parseDownloadLinks(text, keepDuplicates = true)
-                        require(parsed.invalidLines.isEmpty() && parsed.urls.isNotEmpty()) { "Enter valid HTTP/HTTPS links, one per line." }
-                        require(!single || parsed.urls.size == 1) { "Enter one link for this download." }
+                        val urls = DownloadLinkRefresh.links(text, single)
                         for (selected in downloads) {
                             val current = repository.get(selected.id) ?: error("Download no longer exists")
                             if (current.state in setOf(DownloadState.QUEUED, DownloadState.CONNECTING, DownloadState.DOWNLOADING)) {
@@ -133,7 +131,7 @@ internal fun RefreshDownloadLinksSheet(downloads: List<Download>, onDismiss: () 
                         checkedDownloads = downloads.map { repository.get(it.id) ?: error("Download no longer exists") }
                         val checked = mutableListOf<RefreshCandidate>()
                         val checkErrors = mutableListOf<String>()
-                        for ((index, url) in parsed.urls.withIndex()) {
+                        for ((index, url) in urls.withIndex()) {
                             when (val result = AppRepositories.metadataRetriever().retrieve(url, if (browserContext != null) selectedContext else if (single) com.espitman.sdm.network.BrowserRequestContextRegistry.get(downloads.first().id) else null)) {
                                 is DownloadMetadataResult.Success -> {
                                     val target = if (single) checkedDownloads.first() else checkedDownloads.singleOrNull {

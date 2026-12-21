@@ -11,7 +11,7 @@ import com.espitman.sdm.data.AppRepositories
 import com.espitman.sdm.storage.*
 import com.espitman.sdm.ui.theme.SdmMuted
 import com.espitman.sdm.web.WebPanelRuntime
-import com.espitman.sdm.web.WebFiles
+import com.espitman.sdm.data.CompletedFiles
 import kotlinx.coroutines.*
 
 @Composable internal fun WebFileHandoffSheet(onToast:(String)->Unit) {
@@ -36,7 +36,7 @@ import kotlinx.coroutines.*
                     val current=withContext(Dispatchers.IO) {
                         val repository=AppRepositories.downloads(context)
                         repository.awaitInitialized()
-                        repository.get(accepted.identity.downloadId)?.let { WebFiles(context).identity(it,accepted.index) }
+                        repository.get(accepted.identity.downloadId)?.let { CompletedFiles(context).identity(it,accepted.index) }
                     }
                     if(!WebPanelRuntime.enabled(context)||System.currentTimeMillis()>=accepted.expires||WebPanelRuntime.access.browsers.value.none { it.id==accepted.owner })onToast("File request expired or browser access was revoked")
                     else if(current!=accepted.identity)onToast("File changed or is no longer available")

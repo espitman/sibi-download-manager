@@ -1,6 +1,7 @@
 package com.espitman.sdm.web
 
 import android.content.Context
+import com.espitman.sdm.domain.PanelControl
 import android.content.Intent
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,6 +10,19 @@ import kotlinx.coroutines.flow.asStateFlow
 data class WebPanelStatus(val running: Boolean = false, val address: String? = null, val port: Int = 8080, val error: String? = null)
 
 object WebPanelRuntime {
+    internal fun prepareChange(body: org.json.JSONObject): PanelControl.Change {
+        val before = status.value
+        return PanelControl.prepare(body, before.running, before.port, before.address) { host, port ->
+            try { java.net.ServerSocket().use { it.bind(java.net.InetSocketAddress(host, port)) } }
+            catch (_: java.io.IOException) { throw IllegalArgumentException("This port is already in use. Choose another port") }
+        }
+    }
+
+    internal fun applyChange(context: Context, change: PanelControl.Change) {
+        if (status.value.address != change.previousAddress || !enabled(context)) return
+        if (change.action == "stop") stop(context) else setPort(context, change.port)
+    }
+
     val access = WebAccess()
     internal val folderAccess = WebFolderAccess()
     internal val fileHandoff = WebFileHandoff()
@@ -22,7 +36,7 @@ object WebPanelRuntime {
         preferences(context).edit().putInt("port", port).commit().also { check(it) }
     }
     fun setPort(context: Context, port: Int) {
-        require(port in 1024..65535) { "Choose a port from 1024 to 65535" }
+        require(PanelControl.port(port.toString()) != null) { PanelControl.PORT_ERROR }
         if (enabled(context)) start(context, port)
         else {
             preferences(context).edit().putInt("port", port).apply()
@@ -30,7 +44,7 @@ object WebPanelRuntime {
         }
     }
     fun start(context: Context, port: Int = port(context)) {
-        require(port in 1024..65535) { "Choose a port from 1024 to 65535" }
+        require(PanelControl.port(port.toString()) != null) { PanelControl.PORT_ERROR }
         val oldPort = port(context)
         val wasEnabled = enabled(context)
         preferences(context).edit().putInt("port", port).putBoolean("enabled", true).apply()

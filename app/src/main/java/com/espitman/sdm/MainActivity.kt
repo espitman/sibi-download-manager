@@ -61,9 +61,7 @@ class MainActivity : ComponentActivity() {
             TransferNotificationCoordinator(this@MainActivity).clearOrphanSummary(repository.downloads.value)
         }
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val repository = AppRepositories.downloads(this@MainActivity)
-            repository.awaitInitialized()
-            com.espitman.sdm.storage.CompletedTorrentFolderMoveCoordinator.recover(this@MainActivity, repository)
+            com.espitman.sdm.data.LibraryCommands(applicationContext).initialize()
         }
         setContent {
             val request by pendingRequest

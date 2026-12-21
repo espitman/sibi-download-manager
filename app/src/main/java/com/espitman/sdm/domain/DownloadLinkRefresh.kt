@@ -4,6 +4,16 @@ import com.espitman.sdm.network.DownloadMetadata
 
 /** Filename alone is never evidence that existing bytes belong to the new object. */
 object DownloadLinkRefresh {
+    fun eligible(download: Download) = !download.isTorrent && download.state != DownloadState.COMPLETED &&
+        download.publication == null
+
+    fun links(raw: String, single: Boolean): List<String> {
+        val lines = raw.lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
+        require(lines.isNotEmpty() && lines.all { it.length <= 8192 }) { "Enter valid HTTP/HTTPS links, one per line." }
+        require(!single || lines.size == 1) { "Enter one link for this download." }
+        return classifyDownloadLinks(lines).map { requireNotNull(it.url) { "Enter valid HTTP/HTTPS links, one per line." } }
+    }
+
     fun canPreserve(download: Download, metadata: DownloadMetadata): Boolean {
         if (download.downloadedBytes == 0L) return true
         if (!metadata.acceptsRanges || download.totalBytes == null || download.totalBytes != metadata.contentLength) return false

@@ -82,8 +82,11 @@ class TorrentStore(context: Context) {
     companion object {
         private val lock = Any()
         const val MAX_METADATA_BYTES = 8 * 1024 * 1024
+        fun validateMetadataSize(size: Int) {
+            require(size in 1..MAX_METADATA_BYTES) { "Choose a torrent file up to 8 MB" }
+        }
         fun inspect(bytes: ByteArray): TorrentContents {
-            require(bytes.size in 1..MAX_METADATA_BYTES) { "Torrent metadata exceeds 8 MB" }
+            validateMetadataSize(bytes.size)
             val info = TorrentInfo(bytes)
             require(info.isValid && info.numFiles() in 1..5000) { "Invalid torrent or too many files" }
             val files = info.files()

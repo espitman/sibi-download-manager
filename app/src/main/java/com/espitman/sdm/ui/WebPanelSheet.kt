@@ -1,5 +1,7 @@
 package com.espitman.sdm.ui
 
+import com.espitman.sdm.domain.PanelControl
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,8 +46,8 @@ import com.espitman.sdm.web.WebPanelRuntime
         Column(Modifier.padding(top = 16.dp).heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ToggleRow(SdmIcons.Wifi, "Enable web panel", "Allow approved browsers on your network", enabled) { next ->
                 if (next) {
-                    val value = port.toIntOrNull()
-                    if (value == null || value !in 1024..65535) { onToast("Choose a port from 1024 to 65535"); return@ToggleRow }
+                    val value = PanelControl.port(port)
+                    if (value == null) { onToast(PanelControl.PORT_ERROR); return@ToggleRow }
                     runCatching { WebPanelRuntime.start(context, value); enabled = true }
                         .onFailure { onToast("Could not start the web panel") }
                 } else { WebPanelRuntime.stop(context); enabled = false; code = null }
@@ -60,8 +62,8 @@ import com.espitman.sdm.web.WebPanelRuntime
                     textStyle = TextStyle(color = SdmText, fontSize = 14.sp))
             }
             if (port != WebPanelRuntime.port(context).toString() ) WebPanelButton("Apply port", true) {
-                val value = port.toIntOrNull()
-                if (value == null || value !in 1024..65535) onToast("Choose a port from 1024 to 65535")
+                val value = PanelControl.port(port)
+                if (value == null) onToast(PanelControl.PORT_ERROR)
                 else runCatching { WebPanelRuntime.setPort(context, value); onToast("Port updated") }.onFailure { onToast("Could not change the port") }
             }
             if (enabled) {

@@ -17,6 +17,19 @@ internal fun List<Download>.pauseTargets(retry: AutomaticRetrySettings) = filter
 
 internal class LibraryCommands(private val context: Context) {
     private val repository = AppRepositories.downloads(context)
+    private val moveRecovery = kotlinx.coroutines.sync.Mutex()
+    private var movesRecovered = false
+
+    suspend fun initialize() {
+        repository.awaitInitialized()
+        moveRecovery.withLock {
+            if (!movesRecovered) {
+                com.espitman.sdm.storage.CompletedTorrentFolderMoveCoordinator.recover(context, repository)
+                movesRecovered = true
+            }
+        }
+    }
+
     private data class Draft(val id: String, val at: Long, val urls: List<String>)
     private val drafts = mutableMapOf<String, Draft>()
     @Synchronized fun expire(owners: Set<String>) {
@@ -54,6 +67,60 @@ internal class LibraryCommands(private val context: Context) {
         return JSONObject().put("count", text.lineSequence().count { it.isNotBlank() })
             .put("name", name)
             .apply { if (body.optBoolean("save")) put("text", text) }
+    }
+
+    private val checksumGate = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun rename(id: String, name: String, filesOnly: Boolean, accessible: (Download) -> Boolean): com.espitman.sdm.download.DownloadRenameResult {
+        val record = repository.get(id) ?: throw IllegalArgumentException("File no longer exists")
+        if (filesOnly) require(record.state == DownloadState.COMPLETED) { "File is not completed" }
+        require(!record.isTorrent) { "Torrent file names are fixed by their metadata" }
+        if (record.state == DownloadState.COMPLETED) require(accessible(record)) { "File is missing or folder access was removed" }
+        return com.espitman.sdm.storage.FolderMutationGate.mutex.withLock {
+            check(!com.espitman.sdm.storage.FolderRenameCoordinator.isPending(context)) { "Wait for folder changes to finish" }
+            com.espitman.sdm.download.DownloadRenameCoordinator.rename(id, name, repository,
+                com.espitman.sdm.download.Clock.SystemClock, com.espitman.sdm.storage.DocumentsContractContentDocuments(context))
+        }
+    }
+
+    suspend fun checksum(id: String, raw: String, accessible: (Download) -> Boolean, ensureApproved: () -> Unit): JSONObject? {
+        val supplied = raw.trim().takeIf { it.isNotEmpty() }
+        val expected = supplied?.let {
+            requireNotNull(com.espitman.sdm.network.ReferenceSha256Parser.parseHexHeader(it)) { "Enter a 64-character SHA-256 checksum" }
+        }
+        require(checksumGate.tryLock()) { "A checksum verification is already running. Try again when it finishes" }
+        return try {
+            com.espitman.sdm.storage.FolderMutationGate.mutex.withLock {
+                val record = repository.get(id) ?: return@withLock null
+                require(!record.isTorrent) { "Torrent integrity is verified by the torrent engine" }
+                if (record.state == DownloadState.COMPLETED && (expected != null || record.referenceSha256 != null) && !accessible(record)) {
+                    return@withLock JSONObject().put("status", "UNAVAILABLE").put("message", "File unavailable. Check folder access on your phone")
+                }
+                fun guard(input: java.io.InputStream) = object : java.io.FilterInputStream(input) {
+                    private fun approved() { ensureApproved() }
+                    override fun read(): Int { approved(); return super.read() }
+                    override fun read(buffer: ByteArray, offset: Int, length: Int): Int { approved(); return super.read(buffer, offset, length) }
+                }
+                var actual: String? = null
+                val verification = if (expected == null) record else record.copy(referenceSha256 = expected)
+                val result = com.espitman.sdm.download.DownloadChecksumVerifier.verify(verification,
+                    openStream = { guard(java.io.FileInputStream(it)) },
+                    openContentUri = { guard(context.contentResolver.openInputStream(android.net.Uri.parse(it)) ?: throw java.io.FileNotFoundException()) },
+                    onDigest = { _, digest -> actual = digest })
+                ensureApproved()
+                val status = when (result) {
+                    com.espitman.sdm.download.ChecksumVerificationResult.Match -> "MATCH"
+                    com.espitman.sdm.download.ChecksumVerificationResult.Mismatch -> "MISMATCH"
+                    com.espitman.sdm.download.ChecksumVerificationResult.NoReference -> "NO_REFERENCE"
+                    com.espitman.sdm.download.ChecksumVerificationResult.NotCompleted -> "NOT_COMPLETED"
+                    com.espitman.sdm.download.ChecksumVerificationResult.MissingFile -> "UNAVAILABLE"
+                    com.espitman.sdm.download.ChecksumVerificationResult.Failure -> "FAILED"
+                }
+                JSONObject().put("status", status).put("message", result.message)
+                    .put("algorithm", "SHA-256").put("expected", verification.referenceSha256 ?: JSONObject.NULL)
+                    .put("actual", actual ?: JSONObject.NULL)
+            }
+        } finally { checksumGate.unlock() }
     }
 
     suspend fun schedule(body: JSONObject): Download? {

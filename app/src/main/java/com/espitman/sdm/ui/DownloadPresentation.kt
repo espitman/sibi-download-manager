@@ -70,7 +70,7 @@ internal fun downloadPresentation(
     }
     return DownloadPresentation(card, status, command, label,
         metrics.etaSeconds?.let { formatClockEta(it).removeSuffix(" left") } ?: "—",
-        !record.isTorrent && record.publication == null && record.state != DownloadState.COMPLETED,
+        com.espitman.sdm.domain.DownloadLinkRefresh.eligible(record),
         canReorderDownload(record))
 }
 

@@ -19,6 +19,7 @@ internal class LinkSubmissionCommands(private val context: Context) {
     }
 
     suspend fun add(body: JSONObject, destination: DestinationAllocator?, schedule: DownloadSchedule?, limit: Long?): JSONObject {
+        val start = com.espitman.sdm.domain.SubmissionStart.decode(body, defaultNow = true)
         val urls = lines(body)
         val results = JSONArray()
         // Each link has its own result: one failed probe does not discard other links.
@@ -43,8 +44,8 @@ internal class LinkSubmissionCommands(private val context: Context) {
                 continue
             }
             val copyIds = approvedIds(index)
-            when (val result = AppRepositories.submissionCoordinator(context).submit(url, body.optBoolean("startNow", true),
-                deferUntilResumed = !body.optBoolean("startNow", true),
+            when (val result = AppRepositories.submissionCoordinator(context).submit(url, start.startNow,
+                deferUntilResumed = start.hold,
                 destinationAllocatorOverride = destination, schedule = schedule, speedLimitBytesPerSecond = limit,
                 groupName = body.optString("groupName"), approvedCopyIds = copyIds)) {
                 is com.espitman.sdm.download.SubmissionResult.Success -> results.put(JSONObject()

@@ -189,8 +189,9 @@ internal fun AddDownloadSheet(
         submittingTotal = links.urls.size
         submittedCount = 0
         val outcome = submitDownloadLinks(links.urls, onProgress = { done, _ -> submittedCount = done }) { link ->
-            coordinator.submit(link, startNow, if (links.urls.size == 1) selectedContext else null, schedule, destinationAllocatorOverride = allocator,
-                approvedCopyIds = copies[link].orEmpty(), groupName = groupName)
+            val start = com.espitman.sdm.domain.SubmissionStart.fromChoice(startNow)
+            coordinator.submit(link, start.startNow, if (links.urls.size == 1) selectedContext else null, schedule, destinationAllocatorOverride = allocator,
+                deferUntilResumed = start.hold, approvedCopyIds = copies[link].orEmpty(), groupName = groupName)
         }
         val remaining = links.invalidLines + outcome.failedUrls
         skipUndo = null
