@@ -15,7 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-internal data class QueueSpaceSnapshot(val count: Int, val volumes: List<QueueVolume>)
+internal data class QueueSpaceSnapshot(val count: Int, val volumes: List<QueueVolume>, val capacities: Map<String, Long?> = emptyMap())
 
 private fun volumeKey(tree: String): String {
     val uri = Uri.parse(tree)
@@ -67,8 +67,11 @@ internal suspend fun readQueueSpace(context: Context): QueueSpaceSnapshot = with
     val settings = SettingsRepository.get(context).settings.value
     val slots = maxOf(settings.simultaneous.coerceIn(1, 10), DownloadQueuePolicy.occupyingIds(members).size)
     val probe = AndroidStorageCapacityProbe(context)
-    val free = mutableMapOf<String, Long?>()
-    free[PHONE_VOLUME] = probe.queryLocalPath(AppSpecificDownloadsDirectory.from(context)).availableBytes
+    val capacities = mutableMapOf(PHONE_VOLUME to probe.queryLocalPath(AppSpecificDownloadsDirectory.from(context)))
+    fun include(tree: String) {
+        capacities.getOrPut(volumeKey(tree)) { runCatching { probe.queryTree(tree) }.getOrDefault(StorageCapacity.Unknown) }
+    }
+    PersistableTreeUriGrants(context.contentResolver).persistedReadWriteTrees().forEach(::include)
     val copying = CopyProgress.percentages.value
     val store by lazy { TorrentStore(context) }
     val files = members.map { record ->
@@ -76,11 +79,18 @@ internal suspend fun readQueueSpace(context: Context): QueueSpaceSnapshot = with
             else httpQueueFile(record, settings.connections, copying[record.id])
         val tree = record.destinationTreeUri ?: return@map item
         val volume = volumeKey(tree)
-        if (volume !in free) {
-            free[volume] = runCatching { probe.queryTree(tree).availableBytes }.getOrNull()
-        }
+        include(tree)
         item.copy(volume = volume, folder = record.destinationParentDocumentUri ?: tree,
             label = record.destinationDisplayLabel?.takeIf { it.isNotBlank() } ?: "Selected folder")
     }
-    QueueSpaceSnapshot(files.size, estimateQueueSpace(files, slots, free))
+    val free = capacities.mapValues { it.value.availableBytes }
+    val estimates = estimateQueueSpace(files, slots, free)
+    val idleVolumes = capacities.keys.filter { key ->
+        estimates.none { it.volume == key }
+    }.map { key ->
+        val label = if (key.contains("://")) com.espitman.sdm.data.savedGroupFolders(context)
+            .firstOrNull { it.second == key }?.third else null
+        QueueVolume(key, free[key], 0L, 0L, 0L, label?.let { listOf(it to 0L) }.orEmpty())
+    }
+    QueueSpaceSnapshot(files.size, estimates + idleVolumes, capacities.mapValues { it.value.totalBytes })
 }

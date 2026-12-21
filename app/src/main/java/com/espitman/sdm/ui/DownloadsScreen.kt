@@ -1,5 +1,7 @@
 package com.espitman.sdm.ui
 
+import com.espitman.sdm.data.pauseTargets
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -587,9 +589,7 @@ internal fun InteractiveDownloadsScreen(
         }
     }
     val onPauseAllAction: () -> Unit = {
-        val pauseable = records.filter {
-            it.state in setOf(DownloadState.CONNECTING, DownloadState.DOWNLOADING, DownloadState.QUEUED) || retrySettings.dueAt(it) != null
-        }
+        val pauseable = records.pauseTargets(retrySettings)
         if (pauseable.isEmpty()) {
             actionNotice = "Nothing to pause" to "There are no active or queued downloads."
         } else {

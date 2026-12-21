@@ -75,7 +75,12 @@ internal fun mapDownloadToCard(
             }
         }
         DownloadState.PAUSED -> {
-            metadataValue = if (download.pauseCause == com.espitman.sdm.domain.DownloadPauseCause.SCHEDULE) "Scheduled" else "Paused"
+            metadataValue = when (download.pauseCause) {
+                com.espitman.sdm.domain.DownloadPauseCause.SCHEDULE -> "Scheduled"
+                com.espitman.sdm.domain.DownloadPauseCause.BATTERY -> "Paused · Battery"
+                com.espitman.sdm.domain.DownloadPauseCause.NETWORK_POLICY -> "Paused · Network"
+                else -> "Paused"
+            }
             trailing = if (download.pauseCause == com.espitman.sdm.domain.DownloadPauseCause.SCHEDULE)
                 scheduleSummary(download.schedule, nowEpochMillis) else "Paused"
         }

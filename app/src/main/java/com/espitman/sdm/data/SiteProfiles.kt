@@ -55,6 +55,8 @@ internal fun List<SiteProfile>.matchSite(url: String): SiteProfile? {
 internal object SiteProfiles {
     private val state = MutableStateFlow<List<SiteProfile>>(emptyList())
     val rows = state.asStateFlow()
+    var revision = java.util.UUID.randomUUID().toString()
+        private set
     private var loaded = false
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences("site_profiles", 0)
 
@@ -85,10 +87,14 @@ internal object SiteProfiles {
         }.also { list -> require(list.distinctBy { it.domain }.size == list.size) { "Duplicate domain" } }
     }
 
-    @Synchronized fun change(context: Context, remove: String?, add: List<SiteProfile>) {
+    @Synchronized fun change(context: Context, remove: String?, add: List<SiteProfile>, expected: SiteProfile? = null) {
+        require(expected == null || rows.value.singleOrNull { it.domain == remove } == expected) {
+            "Profile changed. Reopen it before saving."
+        }
         val next = (rows.value.filterNot { it.domain == remove } + add.map { it.checked() }).sortedBy { it.domain }
         require(next.size <= 500 && next.distinctBy { it.domain }.size == next.size) { "Duplicate domain or too many profiles" }
         check(prefs(context).edit().putString("rules", encode(next, true)).commit()) { "Could not save profiles" }
+        revision = java.util.UUID.randomUUID().toString()
         state.value = next
     }
 }

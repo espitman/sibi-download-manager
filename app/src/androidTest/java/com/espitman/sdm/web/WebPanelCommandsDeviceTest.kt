@@ -63,6 +63,13 @@ class WebPanelCommandsDeviceTest {
             assertEquals("ready", resolved.getString("status"))
             assertEquals(2, resolved.getJSONArray("files").length())
             assertEquals(original, repository.downloads.value.map { it.id }.toSet())
+            for (indexes in listOf(emptyList(), listOf(0), listOf(0, 1))) {
+                val summary = json(request("/api/torrent/selection", JSONObject()
+                    .put("id", draft).put("selected", JSONArray(indexes))))
+                assertEquals(indexes.size, summary.getInt("count"))
+                assertEquals(indexes.size * 3, summary.getInt("bytes"))
+                assertEquals(indexes.isNotEmpty(), summary.getBoolean("canManage"))
+            }
             val command = JSONObject().put("id", draft).put("selected", JSONArray()).put("seed", false).put("startNow", false).put("folder", folder)
             assertEquals(400, request("/api/torrent/submit", command).status)
             command.put("selected", JSONArray(listOf(1)))

@@ -10,8 +10,8 @@ import org.json.JSONObject
 object DownloadBackupCodec {
     const val VERSION = 1
     data class TorrentSnapshot(val metadata: ByteArray, val selected: Set<Int>, val seed: Boolean)
-    data class Backup(val downloads: List<Download>, val settings: SdmSettings?, val categoryFolders: CategoryFolderSettings? = null, val torrents: Map<String, TorrentSnapshot> = emptyMap())
-    fun encode(downloads: List<Download>?, settings: SdmSettings?, now: Long, categoryFolders: CategoryFolderSettings? = null, torrents: Map<String, TorrentSnapshot> = emptyMap()): String {
+    data class Backup(val downloads: List<Download>, val settings: SdmSettings?, val categoryFolders: CategoryFolderSettings? = null, val torrents: Map<String, TorrentSnapshot> = emptyMap(), val includeNotifications: Boolean = true)
+    fun encode(downloads: List<Download>?, settings: SdmSettings?, now: Long, categoryFolders: CategoryFolderSettings? = null, torrents: Map<String, TorrentSnapshot> = emptyMap(), includeNotifications: Boolean = true): String {
         require(downloads == null || downloads.size <= LinkArchive.MAX_LINKS)
         val root = JSONObject().put("format", "sdm-backup").put("version", VERSION).put("createdAt", now)
         downloads?.let { root.put("downloads", JSONArray().apply {
@@ -35,7 +35,10 @@ object DownloadBackupCodec {
             .put("chargingOnly",s.battery.chargingOnly).put("pauseLow",s.battery.pauseLow)
             .put("batteryThreshold",s.battery.threshold).put("batteryResume",s.battery.resume)
             .put("allowRoaming",s.allowRoaming)
-            .put("wifiOnly",s.wifiOnly).put("downloadComplete",s.downloadComplete).put("speedAlerts",s.speedAlerts)
+            .put("wifiOnly",s.wifiOnly).apply {
+                if (includeNotifications) put("downloadComplete",s.downloadComplete).put("speedAlerts",s.speedAlerts)
+                else put("omitNotifications", true)
+            }
             .put("theme",s.theme).put("unlimitedSpeed",s.unlimitedSpeed).put("speedLimitMbps",s.speedLimitMbps)
             .put("speedLimitWifiOnly",s.speedLimitWifiOnly).put("dailyBulkScheduleEnabled",s.dailyBulkScheduleEnabled)
             .put("weeklySchedules", s.weeklySchedules?.let { com.espitman.sdm.data.settings.WeeklySchedule.encode(it) })
@@ -92,8 +95,8 @@ object DownloadBackupCodec {
                     s.optBoolean("batteryResume",true)),
                 connections=s.strictInt("connections"), simultaneous=s.strictInt("simultaneous"),
                 allowRoaming=s.optBoolean("allowRoaming", false),
-                verifyCopies=s.optBoolean("verifyCopies",false),autoResume=s.getBoolean("autoResume"),wifiOnly=s.getBoolean("wifiOnly"),downloadComplete=s.getBoolean("downloadComplete"),
-                speedAlerts=s.getBoolean("speedAlerts"),theme=s.getString("theme"),unlimitedSpeed=s.getBoolean("unlimitedSpeed"),
+                verifyCopies=s.optBoolean("verifyCopies",false),autoResume=s.getBoolean("autoResume"),wifiOnly=s.getBoolean("wifiOnly"),downloadComplete=if (s.optBoolean("omitNotifications")) true else s.getBoolean("downloadComplete"),
+                speedAlerts=if (s.optBoolean("omitNotifications")) false else s.getBoolean("speedAlerts"),theme=s.getString("theme"),unlimitedSpeed=s.getBoolean("unlimitedSpeed"),
                 speedLimitMbps=s.getDouble("speedLimitMbps").toFloat(),speedLimitWifiOnly=s.getBoolean("speedLimitWifiOnly"),
                 weeklySchedules=s.optJSONArray("weeklySchedules")?.let { com.espitman.sdm.data.settings.WeeklySchedule.decode(it) },
                 dailyBulkScheduleEnabled=s.getBoolean("dailyBulkScheduleEnabled"),dailyResumeMinute=s.strictInt("dailyResumeMinute"),dailyPauseMinute=s.strictInt("dailyPauseMinute")).also {
@@ -115,7 +118,7 @@ object DownloadBackupCodec {
             }
             CategoryFolderSettings(config.getBoolean("enabled"),mapped)
         } else null
-        return Backup(downloads, settings, categoryFolders, torrents)
+        return Backup(downloads, settings, categoryFolders, torrents, root.optJSONObject("settings")?.optBoolean("omitNotifications") != true)
     }
     private fun checkDepth(text: String) {
         var depth=0;var quoted=false;var escaped=false

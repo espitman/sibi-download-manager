@@ -8,7 +8,10 @@ internal object BackupSettingsRestore {
     fun apply(backup: DownloadBackupCodec.Backup, settings: SettingsRepository,
         categories: CategoryFolderStore, hasReadWrite: (String) -> Boolean) {
         val value = backup.settings ?: return
-        settings.update { value }
+        settings.update { current ->
+            if (backup.includeNotifications) value else value.copy(downloadComplete = current.downloadComplete,
+                speedAlerts = current.speedAlerts)
+        }
         backup.categoryFolders?.let { folders ->
             categories.replace(folders)
             folders.rules.forEach { (category, rule) ->

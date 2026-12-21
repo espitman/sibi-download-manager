@@ -44,7 +44,7 @@ internal class WebBackups(
                     row.url to DownloadBackupCodec.TorrentSnapshot(store.metadata(row.id), selection.selected, selection.seed) }
             }
             val bytes = DownloadBackupCodec.encode(records, if (settings) SettingsRepository.get(context).settings.value else null,
-                now(), if (settings) CategoryFolderStore.get(context).settings.value else null, torrents).toByteArray()
+                now(), if (settings) CategoryFolderStore.get(context).settings.value else null, torrents, includeNotifications = false).toByteArray()
             if (WebPanelRuntime.access.browsers.value.none { it.id == owner }) throw AccessDenied()
             val token = UUID.randomUUID().toString()
             synchronized(this) { exports[token] = Export(owner, bytes, now() + 600_000) }
@@ -108,7 +108,7 @@ internal class WebBackups(
             restored = archives(context).restore(review.backup.downloads, review.backup.torrents, ::validateCommit)
             if (includeSettings && review.backup.settings != null) {
                 validateCommit()
-                com.espitman.sdm.data.settings.BackupSettingsRestore.apply(review.backup,
+                com.espitman.sdm.data.settings.BackupSettingsRestore.apply(review.backup.copy(includeNotifications = false),
                     SettingsRepository.get(context), CategoryFolderStore.get(context),
                     PersistableTreeUriGrants(context.contentResolver)::hasReadWrite)
                 com.espitman.sdm.download.DailyBulkSchedule.arm(context)

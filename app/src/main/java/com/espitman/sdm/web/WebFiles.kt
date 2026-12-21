@@ -79,6 +79,17 @@ internal class WebFiles(private val context: Context) {
             .put("location", com.espitman.sdm.data.AppRepositories.saveLocation(context).current().displayLabel)
             .put("files", JSONArray(files)).put("folders", JSONArray(folders)).put("orders", orders)
     }
+    fun selection(records: List<Download>, keys: Set<String>): JSONObject {
+        val listing = list(records)
+        val rows = listOf("files", "folders").flatMap { name ->
+            val array = listing.getJSONArray(name)
+            List(array.length()) { array.getJSONObject(it) }
+        }.filter { it.getString("id") + ":" + it.getString("index") in keys }
+        require(rows.size == keys.size) { "File selection changed" }
+        return com.espitman.sdm.domain.SelectionTotals(rows.size, rows.sumOf { it.getLong("size") },
+            rows.isNotEmpty() && rows.all { it.getBoolean("canManage") }).json()
+    }
+
     fun stream(download: Download, index: String, preview: Boolean, range: String?, browser: WebAccess.Browser): LanHttpServer.Response {
         val entry = entries(download).firstOrNull { (it.index?.toString() ?: "main") == index }
             ?: return WebRouter.json(404, JSONObject().put("error", "File no longer exists"))

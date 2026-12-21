@@ -1,4 +1,6 @@
 package com.espitman.sdm.web
+import com.espitman.sdm.domain.folderTotals
+import com.espitman.sdm.domain.selectionTotals
 
 import com.espitman.sdm.torrent.TorrentContents
 import kotlinx.coroutines.*
@@ -37,6 +39,8 @@ internal class WebTorrentDrafts(
             .put("error", draft.error ?: JSONObject.NULL).apply {
                 draft.contents?.let { contents ->
                     put("name", contents.name)
+                    put("totals", contents.selectionTotals(contents.files.map { it.index }.toSet()).json())
+                    put("folderSizes", contents.folderTotals())
                     put("files", JSONArray(contents.files.map { JSONObject().put("index", it.index).put("path", it.path).put("size", it.size) }))
                 }
             }

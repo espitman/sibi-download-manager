@@ -162,7 +162,7 @@ private fun SiteEditor(original: SiteProfile, close: () -> Unit) {
             try {
                 val rules = if (remove) emptyList() else listOf(p)
                 withContext(Dispatchers.IO) {
-                    SiteProfiles.change(context, original.domain.takeIf { existing }, rules)
+                    SiteProfiles.change(context, original.domain.takeIf { existing }, rules, original.takeIf { existing })
                 }
                 close()
             } catch (e: Exception) {
@@ -258,27 +258,9 @@ internal fun SiteDestinationPreview(urls: List<String>, group: String, folder: S
     if (sites.isEmpty()) return
     val groups = DownloadGroups.get(context)
     val rows by groups.groups.collectAsState()
-    val tree = GroupTree(rows)
-    val selected = groups.named(group)
-    val resolved = selected?.let(tree::resolved)
-    val path = selected?.let(tree::directories).orEmpty()
     val categories by com.espitman.sdm.storage.CategoryFolderStore.get(context).settings.collectAsState()
-    val default = AppRepositories.saveLocation(context).current().displayLabel
-    val descriptions = remember(urls, sites, folder, label, resolved, path, categories, default, batch) {
-        urls.mapNotNull { url ->
-            val site = sites.matchSite(url) ?: return@mapNotNull null
-            val type = com.espitman.sdm.storage.FileCategory.classify(url.substringBefore('?'), null)
-            val category = categories.rules[type]?.takeIf { categories.enabled }
-            val target = when {
-                folder != null -> "Selected folder · $label"
-                resolved != null && (resolved.folder != null || path.isNotEmpty()) ->
-                    "Group · " + (listOf(resolved.folderLabel.ifBlank { default }) + path).joinToString(" / ")
-                site.folder != null -> "Site folder · ${site.label}"
-                category != null -> "File type · ${category.label}"
-                else -> "Default · $default"
-            }
-            "${site.domain} → $target" + if (!batch && site.prefix.isNotBlank()) " · Prefix ${site.prefix}" else ""
-        }.distinct()
+    val descriptions = remember(urls, sites, folder, label, rows, categories, batch) {
+        destinationDescriptions(context, urls, group, folder != null, label, batch)
     }
     descriptions.forEach { Text(it, color = SdmGoldHigh, fontSize = 12.sp, modifier = Modifier.padding(vertical = 5.dp)) }
 }

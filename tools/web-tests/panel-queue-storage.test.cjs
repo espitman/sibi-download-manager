@@ -25,4 +25,5 @@ test('queue storage displays phone values, including unknowns, and refreshes on 
   assert.match(area.innerHTML,/Free space unavailable/);
   await vm.runInContext("act('queue-storage')",context);
   assert.match(area.innerHTML,/2 GB/);
+  modal.close();area.isConnected=false;
 });

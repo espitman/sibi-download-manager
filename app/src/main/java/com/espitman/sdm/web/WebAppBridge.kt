@@ -1,13 +1,16 @@
 package com.espitman.sdm.web
 
+import com.espitman.sdm.data.settings.WeeklySchedule
+
 import android.content.Context
+import com.espitman.sdm.domain.selectionSummary
+import com.espitman.sdm.domain.torrentSelection
 import com.espitman.sdm.data.AppRepositories
 import com.espitman.sdm.data.settings.SettingsRepository
 import com.espitman.sdm.data.settings.automaticRetry
 import com.espitman.sdm.download.DownloadTransferService
 import com.espitman.sdm.download.HttpConnectionTelemetry
 import com.espitman.sdm.domain.DownloadState
-import com.espitman.sdm.domain.requiresCopyDecision
 import com.espitman.sdm.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -19,8 +22,11 @@ import org.json.JSONObject
 class WebAppBridge(context: Context) {
     private val context = context.applicationContext
     private val repository = AppRepositories.downloads(this.context)
+    private val submissions = com.espitman.sdm.data.LinkSubmissionCommands(this.context)
     private val speeds = RecentTransferSpeedTracker()
     private val torrents = WebTorrentDrafts()
+    private val profiles = com.espitman.sdm.data.ProfileCommands(this.context)
+    private val library = com.espitman.sdm.data.LibraryCommands(this.context)
     private val folders = WebFolders(this.context)
     private val batch = com.espitman.sdm.data.BatchCommands(this.context)
     private val storageSettings = WebStorageSettings(this.context, folders)
@@ -30,7 +36,7 @@ class WebAppBridge(context: Context) {
     private val checksumGate = kotlinx.coroutines.sync.Mutex()
     private val moveRecovery = kotlinx.coroutines.sync.Mutex()
     private var movesRecovered = false
-    fun expireDrafts() { val approved = WebPanelRuntime.access.browsers.value.map { it.id }.toSet(); torrents.expire(approved); folders.expire(approved); linkRefresh.expire(approved); bulkLinkRefresh.expire(approved); backups.expire(approved); WebPanelRuntime.folderAccess.expire(); WebPanelRuntime.fileHandoff.expire() }
+    fun expireDrafts() { val approved = WebPanelRuntime.access.browsers.value.map { it.id }.toSet(); library.expire(approved); torrents.expire(approved); folders.expire(approved); linkRefresh.expire(approved); bulkLinkRefresh.expire(approved); backups.expire(approved); WebPanelRuntime.folderAccess.expire(); WebPanelRuntime.fileHandoff.expire() }
     fun close() { batch.close(); torrents.close() }
     fun handle(request: LanHttpServer.Request, browser: WebAccess.Browser): LanHttpServer.Response = runBlocking(Dispatchers.IO) {
         repository.awaitInitialized()
@@ -42,6 +48,24 @@ class WebAppBridge(context: Context) {
         }
         if (request.method == "POST" && request.path in setOf("/api/batch/inspect", "/api/batch/generate",
             "/api/batch/preview", "/api/batch/check", "/api/batch/cancel")) return@runBlocking handleBatch(request, browser)
+        if (request.method == "POST" && request.path in setOf("/api/torrent/selection", "/api/files/selection")) {
+            val body = WebRouter.body(request)
+            val ids = body.getJSONArray("selected")
+            return@runBlocking WebRouter.json(value = if (request.path == "/api/torrent/selection")
+                torrents.ready(browser.id, body.getString("id")).selectionSummary(
+                    torrentSelection(ids, allowEmpty = true))
+            else WebFiles(context).selection(repository.downloads.value, List(ids.length()) { ids.getString(it) }.toSet()))
+        }
+        if (request.method == "POST") {
+            val result = when (request.path) {
+                "/api/profiles/list" -> profiles.list(WebRouter.body(request).optString("query"))
+                "/api/profiles/test" -> profiles.preview(WebRouter.body(request)) { folders.resolve(browser.id, it).name }
+                "/api/archive/export" -> library.export(WebRouter.body(request))
+                "/api/settings/search" -> com.espitman.sdm.data.settings.searchSections(WebRouter.body(request))
+                else -> null
+            }
+            if (result != null) return@runBlocking WebRouter.json(value = result)
+        }
         // Read-only previews must not evict idempotency keys of actual commands.
         if (request.method == "POST" && request.path in setOf("/api/files/view", "/api/view", "/api/schedule/preview", "/api/downloads/removal-preview")) {
             val body = WebRouter.body(request)
@@ -87,6 +111,23 @@ class WebAppBridge(context: Context) {
                             }))
                     })))
             }
+            request.method == "GET" && request.path == "/api/saved" -> WebRouter.json(value = profiles.folders { uri, label ->
+                folders.treeToken(browser.id, uri, label)
+            })
+            request.method == "POST" && request.path == "/api/saved" -> WebRouter.json(value = profiles.changeFolder(WebRouter.body(request)) {
+                val folder = folders.resolve(browser.id, it)
+                require(folder.tree != null && folder.tree == folder.root &&
+                    android.provider.DocumentsContract.getDocumentId(requireNotNull(folder.document)) ==
+                    android.provider.DocumentsContract.getTreeDocumentId(android.net.Uri.parse(folder.tree))) { "Choose a granted phone folder" }
+                folder.tree to folder.name
+            })
+            request.method == "POST" && request.path == "/api/profiles/change" -> WebRouter.json(value = profiles.change(WebRouter.body(request)))
+            request.method == "POST" && request.path == "/api/profiles/import" -> WebRouter.json(value = profiles.importProfiles(request.body.decodeToString()))
+            request.method == "GET" && request.path == "/api/profiles/export" -> WebRouter.json(value = JSONObject()
+                .put("text", com.espitman.sdm.data.SiteProfiles.encode(com.espitman.sdm.data.SiteProfiles.rows.value)))
+            request.method == "POST" && request.path == "/api/archive/preview" -> WebRouter.json(value = library.preview(browser.id, request.body.decodeToString()))
+            request.method == "POST" && request.path == "/api/archive/confirm" -> WebRouter.json(value = library.confirm(browser.id, WebRouter.body(request)))
+            request.method == "POST" && request.path == "/api/library/bulk" -> WebRouter.json(value = library.bulk(WebRouter.body(request).getString("action")))
             request.method == "GET" && request.path == "/api/state" -> WebRouter.json(value = snapshot())
             request.method == "GET" && request.path == "/api/panel" -> {
                 val status = WebPanelRuntime.status.value
@@ -129,6 +170,7 @@ class WebAppBridge(context: Context) {
                 val info = com.frostwire.jlibtorrent.TorrentInfo(contents.metadata)
                 WebRouter.json(value = JSONObject().put("id", id).put("name", contents.name).put("magnet", contents.magnet)
                     .put("hash", info.infoHashV1().toHex()).put("total", contents.files.sumOf { it.size })
+                    .put("selectedCount", selection.selected.size).put("fileCount", contents.files.size)
                     .put("seed", selection.seed).put("trackers", JSONArray(info.trackers().take(200).map { it.url() }))
                     .put("files", JSONArray(contents.files.map { JSONObject().put("index", it.index).put("path", it.path)
                         .put("progress", com.espitman.sdm.ui.torrentFilePercent(record.state,
@@ -170,13 +212,7 @@ class WebAppBridge(context: Context) {
                 val body = WebRouter.body(request)
                 val id = body.getString("id")
                 val array = body.getJSONArray("selected")
-                require(array.length() in 1..5000) { "Select at least one file" }
-                val selected = (0 until array.length()).map { index ->
-                    val value = array.get(index)
-                    require(value is Number && value.toDouble() == value.toInt().toDouble()) { "Invalid file selection" }
-                    value.toInt()
-                }.toSet()
-                require(selected.size == array.length()) { "Duplicate file selection" }
+                val selected = torrentSelection(array, allowEmpty = false)
                 val download = torrents.submit(browser.id, id) { contents ->
                     com.espitman.sdm.torrent.TorrentSubmission.submit(context, contents, selected,
                         body.getBoolean("seed"), body.getBoolean("startNow"),
@@ -228,30 +264,10 @@ class WebAppBridge(context: Context) {
                 WebRouter.json(value=JSONObject().put("id",pending.id).put("message","Open SDM on your phone to confirm this file request"))
             }
             request.method == "POST" && request.path == "/api/files/move" -> {
-                val body = WebRouter.body(request)
-                val array = body.getJSONArray("ids")
-                require(array.length() in 1..100) { "Select between 1 and 100 files" }
-                val ids = (0 until array.length()).map { array.getString(it) }.toSet()
-                require(ids.size == array.length()) { "Duplicate file selection" }
-                val results = JSONArray()
-                com.espitman.sdm.storage.FolderMutationGate.mutex.withLock {
-                    check(!com.espitman.sdm.storage.FolderRenameCoordinator.isPending(context)) { "Wait for folder changes to finish" }
-                    val folder = folders.resolve(browser.id, body.getString("folder"))
-                    for (id in ids) {
-                        val record = repository.get(id)
-                        try {
-                            require(record != null && (record.isTorrent || WebFiles(context).canAccess(record, "main"))) { "File is unavailable" }
-                            val target = com.espitman.sdm.storage.CompletedFileMoveCoordinator.Target(folder.file, folder.tree, folder.document, folder.name)
-                            val moved = if (record.isTorrent) com.espitman.sdm.storage.CompletedTorrentFolderMoveCoordinator.move(context, id, target, repository)
-                                else com.espitman.sdm.storage.CompletedTorrentFolderMoveCoordinator.Result(
-                                    com.espitman.sdm.storage.CompletedFileMoveCoordinator.move(context, id, target, repository))
-                            results.put(JSONObject().put("id", id).put("moved", true).put("name", moved.name).put("warning", moved.warning))
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                        catch (failure: Exception) { results.put(JSONObject().put("id", id).put("moved", false).put("error",
-                            com.espitman.sdm.domain.ErrorReportSanitizer.sanitize(failure.message, 160).ifBlank { "Unable to move file. Check folder access and storage" })) }
-                    }
-                }
-                WebRouter.json(value = JSONObject().put("results", results))
+                WebRouter.json(value = library.move(WebRouter.body(request), { WebFiles(context).canAccess(it, "main") }) { id ->
+                    val folder = folders.resolve(browser.id, id)
+                    com.espitman.sdm.storage.CompletedFileMoveCoordinator.Target(folder.file, folder.tree, folder.document, folder.name)
+                })
             }
             request.method == "POST" && request.path in setOf("/api/files/rename", "/api/downloads/rename") -> {
                 val body = WebRouter.body(request)
@@ -272,57 +288,10 @@ class WebAppBridge(context: Context) {
                 }
             }
             request.method == "POST" && request.path == "/api/files/delete" -> {
-                val body = WebRouter.body(request)
-                require(body.getBoolean("confirmed")) { "Confirm permanent file deletion first" }
-                val array = body.getJSONArray("ids")
-                require(array.length() in 1..100) { "Select between 1 and 100 files" }
-                val ids = (0 until array.length()).map { array.getString(it) }.toSet()
-                require(ids.size == array.length()) { "Duplicate file selection" }
-                val results = JSONArray()
-                com.espitman.sdm.storage.FolderMutationGate.mutex.withLock {
-                    check(!com.espitman.sdm.storage.FolderRenameCoordinator.isPending(context)) { "Wait for folder changes to finish" }
-                    for (id in ids) {
-                        val record = repository.get(id)
-                        if (record != null && record.state != DownloadState.COMPLETED) {
-                            results.put(JSONObject().put("id", id).put("deleted", false).put("error", "File is not completed")); continue
-                        }
-                        val result = com.espitman.sdm.download.CompletedFileDeleteCoordinator.delete(id, repository,
-                            com.espitman.sdm.storage.DocumentsContractContentDocuments(context))
-                        results.put(JSONObject().put("id", id).put("deleted", result !is com.espitman.sdm.download.CompletedFileDeleteResult.Failure)
-                            .put("error", if (result is com.espitman.sdm.download.CompletedFileDeleteResult.Failure) result.message else JSONObject.NULL))
-                    }
-                }
-                WebRouter.json(value = JSONObject().put("results", results))
+                WebRouter.json(value = library.deleteFiles(WebRouter.body(request)))
             }
             request.method == "POST" && request.path == "/api/downloads/remove" -> {
-                val body = WebRouter.body(request)
-                require(body.getBoolean("confirmed")) { "Confirm removal first" }
-                val array = body.getJSONArray("ids")
-                require(array.length() in 1..100) { "Select between 1 and 100 downloads" }
-                val ids = (0 until array.length()).map { array.getString(it) }.toSet()
-                require(ids.size == array.length()) { "Duplicate download selection" }
-                val deleteFiles = body.getBoolean("deleteFiles")
-                val results = JSONArray()
-                for (id in ids) {
-                    val record = repository.get(id)
-                    if (record == null) { results.put(JSONObject().put("id", id).put("removed", true)); continue }
-                    if (record.state == DownloadState.COMPLETED && !deleteFiles) {
-                        com.espitman.sdm.ui.CompletedDownloadsVisibility(context).hide(listOf(id))
-                        results.put(JSONObject().put("id", id).put("removed", true).put("filesKept", true))
-                    } else {
-                        val removed = if (record.state == DownloadState.COMPLETED) {
-                            val result = com.espitman.sdm.download.CompletedFileDeleteCoordinator.delete(id, repository,
-                                com.espitman.sdm.storage.DocumentsContractContentDocuments(context))
-                            result is com.espitman.sdm.download.CompletedFileDeleteResult.Deleted || result is com.espitman.sdm.download.CompletedFileDeleteResult.AlreadyMissing
-                        } else com.espitman.sdm.download.IncompleteDownloadDeleteCoordinator.delete(id, repository) {
-                            DownloadTransferService.cancelTransfer(context, it)
-                        }
-                        results.put(JSONObject().put("id", id).put("removed", removed).apply {
-                            if (!removed) put("error", "Could not remove this item. Check phone folder access and try again.")
-                        })
-                    }
-                }
-                WebRouter.json(value = JSONObject().put("results", results))
+                WebRouter.json(value = library.remove(WebRouter.body(request)))
             }
             request.method in setOf("GET", "HEAD") && request.path.startsWith("/api/files/") -> {
                 val match = Regex("/api/files/([A-Za-z0-9-]+)/(main|[0-9]+)/(download|preview)").matchEntire(request.path)
@@ -337,9 +306,7 @@ class WebAppBridge(context: Context) {
                 WebRouter.json(value = JSONObject().put("accepted", true))
             }
             request.method == "POST" && request.path == "/api/downloads/review" -> {
-                val array = WebRouter.body(request).getJSONArray("links")
-                require(array.length() in 1..100) { "Add between 1 and 100 links" }
-                val links = (0 until array.length()).map { array.getString(it).trim() }
+                val links = submissions.lines(WebRouter.body(request))
                 WebRouter.json(value = WebHttpReview.inspect(
                     links, AppRepositories.metadataRetriever(), repository.downloads.value,
                     com.espitman.sdm.storage.ContentResolverCompletedFileProbe(context),
@@ -350,60 +317,13 @@ class WebAppBridge(context: Context) {
                 WebRouter.json(value = com.espitman.sdm.data.GroupCommands(context).perform(WebRouter.body(request)))
             request.method == "POST" && request.path == "/api/downloads/add" -> {
                 val body = WebRouter.body(request)
-                val links = body.getJSONArray("links")
-                require(links.length() in 1..100) { "Add between 1 and 100 links" }
-                val urls = (0 until links.length()).map { links.getString(it).trim() }
-                require(urls.all { it.length in 1..8192 }) { "Invalid link length" }
                 val destination = body.optString("folder").takeIf { it.isNotBlank() }?.let { id ->
                     folders.resolve(browser.id, id)
                     folders.allocator(browser.id, id)
                 }
                 val schedule = if (body.has("schedule")) WebSchedule.decode(body.get("schedule")) else null
-                val limit = if (!body.has("speedLimit") || body.isNull("speedLimit")) null else {
-                    val value = body.getJSONObject("speedLimit")
-                    val unit = value.getString("unit")
-                    require(unit in setOf("KB/s", "MB/s")) { "Invalid speed unit" }
-                    com.espitman.sdm.domain.IndividualSpeedLimit.parse(value.getString("value"), unit == "MB/s")
-                        ?: throw IllegalArgumentException("Enter a positive speed limit")
-                }
-                val results = JSONArray()
-                // Each link has its own result: one failed probe does not discard other links.
-                val entries = com.espitman.sdm.domain.classifyDownloadLinks(urls)
-                val history = com.espitman.sdm.domain.matchDownloadHistory(
-                    entries.mapNotNull { it.url }, repository.downloads.value, false,
-                ) { com.espitman.sdm.network.BrowserRequestContextRegistry.get(it) != null }
-                val copies = body.optJSONObject("copies")
-                for ((index, entry) in entries.withIndex()) {
-                    val url = entry.url
-                    if (entry.duplicate || url == null) {
-                        results.put(if (entry.duplicate) JSONObject().put("duplicate", true)
-                            else JSONObject().put("error", "Invalid download URL"))
-                        continue
-                    }
-                    val approved = copies?.optJSONArray(index.toString())
-                    val copyIds = approved?.let { array -> (0 until array.length()).map { array.getString(it) }.toSet() }.orEmpty()
-                    if (requiresCopyDecision(history[url].orEmpty(), copyIds)) {
-                        results.put(JSONObject().put("error", "Choose Skip or Separate copy before adding"))
-                        continue
-                    }
-                    when (val result = AppRepositories.submissionCoordinator(context).submit(url, body.optBoolean("startNow", true),
-                        deferUntilResumed = !body.optBoolean("startNow", true),
-                        destinationAllocatorOverride = destination, schedule = schedule, speedLimitBytesPerSecond = limit,
-                        groupName = body.optString("groupName"), approvedCopyIds = copyIds)) {
-                        is com.espitman.sdm.download.SubmissionResult.Success -> results.put(JSONObject()
-                            .put("id", result.download.id).put("name", result.download.fileName).put("accepted", true))
-                        is com.espitman.sdm.download.SubmissionResult.Failure -> results.put(JSONObject().put("error", result.message))
-                    }
-                }
-                val retryLines = JSONArray()
-                var added = 0
-                for (index in 0 until results.length()) {
-                    val row = results.getJSONObject(index)
-                    if (row.optBoolean("accepted")) added++
-                    else if (!row.optBoolean("duplicate")) retryLines.put(index)
-                }
-                WebRouter.json(value = JSONObject().put("results", results)
-                    .put("added", added).put("retryLines", retryLines))
+                val limit = if (body.isNull("speedLimit")) null else com.espitman.sdm.data.readSpeedLimit(body.getJSONObject("speedLimit"))
+                WebRouter.json(value = submissions.add(body, destination, schedule, limit))
             }
             request.method == "POST" && request.path == "/api/backup/export" -> {
                 val body = WebRouter.body(request)
@@ -494,103 +414,37 @@ class WebAppBridge(context: Context) {
                     }
                 } finally { checksumGate.unlock() }
             }
-            request.method == "POST" && request.path == "/api/settings/reset" -> {
-                require(WebRouter.body(request).optBoolean("confirmed")) { "Confirm resetting settings first" }
-                com.espitman.sdm.data.settings.SettingsReset.apply(SettingsRepository.get(context), com.espitman.sdm.storage.CategoryFolderStore.get(context))
-                com.espitman.sdm.download.DailyBulkSchedule.arm(context)
-                AppRepositories.networkRestriction(context).apply()
-                AppRepositories.queueScheduler(context).schedule()
-                AppRepositories.scheduleCoordinator(context).apply()
-                WebRouter.json(value = JSONObject().put("ok", true))
-            }
-            request.method == "POST" && request.path == "/api/settings" -> {
-                val body = WebRouter.body(request)
-                SettingsRepository.get(context).update { WebSettingsPatch.apply(it, body) }
-                com.espitman.sdm.download.DailyBulkSchedule.arm(context)
-                AppRepositories.networkRestriction(context).apply()
-                AppRepositories.queueScheduler(context).schedule()
-                AppRepositories.scheduleCoordinator(context).apply()
+            request.method == "POST" && request.path in setOf("/api/settings", "/api/settings/reset") -> {
+                WebSettingsPatch.save(context, WebRouter.body(request), reset = request.path.endsWith("/reset"))
                 WebRouter.json(value = JSONObject().put("ok", true))
             }
             request.method == "POST" && request.path == "/api/download/schedule" -> {
-                val body = WebRouter.body(request)
-                val id = body.getString("id")
-                val schedule = WebSchedule.decode(body.get("schedule"))
-                val updated = repository.updateSchedule(id, schedule, System.currentTimeMillis())
+                val updated = library.schedule(WebRouter.body(request))
                     ?: return WebRouter.json(404, JSONObject().put("error", "Download no longer exists"))
-                AppRepositories.scheduleCoordinator(context).apply()
                 WebRouter.json(value = JSONObject().put("id", updated.id).put("schedule", WebSchedule.encode(updated.schedule)))
             }
             request.method == "POST" && request.path == "/api/download/limit" -> {
-                val body = WebRouter.body(request)
-                val id = body.getString("id")
-                if (repository.get(id) == null) return WebRouter.json(404, JSONObject().put("error", "Download no longer exists"))
-                val limit = if (body.getBoolean("unlimited")) null else {
-                    val unit = body.getString("unit")
-                    require(unit in setOf("KB/s", "MB/s")) { "Invalid speed unit" }
-                    com.espitman.sdm.domain.IndividualSpeedLimit.parse(body.getString("value"), unit == "MB/s")
-                        ?: throw IllegalArgumentException("Enter a positive speed limit")
-                }
-                val updated = repository.updateSpeedLimit(id, limit, System.currentTimeMillis())
+                val updated = library.limit(WebRouter.body(request))
+                    ?: return WebRouter.json(404, JSONObject().put("error", "Download no longer exists"))
                 WebRouter.json(value = JSONObject().put("id", updated.id).put("speedLimit", updated.speedLimitBytesPerSecond ?: JSONObject.NULL))
             }
             request.method == "POST" && request.path == "/api/download/action" -> {
-                val body = WebRouter.body(request)
-                val ids = body.getJSONArray("ids")
-                require(ids.length() in 1..100) { "Select between 1 and 100 downloads" }
-                val action = body.getString("action")
-                require(action in setOf("pause", "resume", "cancel", "priority", "top", "retry")) { "Unknown download action" }
-                val results = JSONArray()
-                if(action=="top") {
-                    val selected=(0 until ids.length()).map { ids.getString(it) }.toSet()
-                    val changed=WebQueueCommands.moveGroupToTop(repository,selected,System.currentTimeMillis())
-                    for(id in selected) {
-                        val record=repository.get(id)
-                        results.put(JSONObject().put("id",id).put("accepted",record != null && canReorderDownload(record))
-                            .apply { if(record==null)put("error","Download no longer exists") else if (!canReorderDownload(record)) put("error","Completed downloads cannot be reordered") })
-                    }
-                    if(changed) AppRepositories.queueScheduler(context).schedule()
-                    return WebRouter.json(value=JSONObject().put("results",results).put("changed",changed))
-                }
-                for (i in 0 until ids.length()) {
-                    val id = ids.getString(i)
-                    val record = repository.get(id)
-                    if (record == null) { results.put(JSONObject().put("id", id).put("error", "Download no longer exists")); continue }
-                    val available = availableTransferAction(record, SettingsRepository.get(context).settings.value.automaticRetry(),
-                        System.currentTimeMillis(), com.espitman.sdm.torrent.TorrentRuntime.telemetry.value[id]?.seeding == true)
-                    if ((action == "pause" && available != TransferCardAction.Pause) ||
-                        (action == "cancel" && record.state == DownloadState.COMPLETED)) {
-                        results.put(JSONObject().put("id", id).put("accepted", false).put("error", "Action no longer available"))
-                        continue
-                    }
-                    if (action in setOf("resume", "retry")) {
-                        val error = resumeBlockReason(record, System.currentTimeMillis(),
-                            AppRepositories.networkRestriction(context).allowsTransfers())
-                        if (error != null) { results.put(JSONObject().put("id", id).put("accepted", false).put("error", error)); continue }
-                    }
-                    when (action) {
-                        "pause" -> DownloadTransferService.pauseTransfer(context, id)
-                        "resume", "retry" -> if (record.state == DownloadState.QUEUED) AppRepositories.queueScheduler(context).startQueued(id) else AppRepositories.queueScheduler(context).resume(id)
-                        "cancel" -> DownloadTransferService.cancelTransfer(context, id)
-                        "priority" -> repository.togglePriority(id, System.currentTimeMillis())
-                    }
-                    results.put(JSONObject().put("id", id).put("accepted", true))
-                }
-                AppRepositories.queueScheduler(context).schedule()
-                WebRouter.json(value = JSONObject().put("results", results))
+                WebRouter.json(value = library.action(WebRouter.body(request)))
             }
             request.method == "POST" && request.path == "/api/queue/reorder" -> {
-                val body = WebRouter.body(request)
-                val ids = body.getJSONArray("ids")
-                require(ids.length() in 1..100)
-                val changed = repository.reorderQueuedGroup((0 until ids.length()).map { ids.getString(it) }.toSet(),
-                    body.getString("target"), body.optBoolean("after"), System.currentTimeMillis())
-                WebRouter.json(value = JSONObject().put("changed", changed))
+                WebRouter.json(value = library.reorder(WebRouter.body(request)))
             }
             else -> WebRouter.json(404, JSONObject().put("error", "Endpoint not found"))
         }
     }
-    @Synchronized private fun snapshot(input: JSONObject? = null): JSONObject {
+    private suspend fun snapshot(input: JSONObject? = null): JSONObject {
+        val today = com.espitman.sdm.ui.transferredBytesForLocalDayOrZero {
+            repository.transferredBytesForLocalDay(System.currentTimeMillis(), java.time.ZoneId.systemDefault())
+        }
+        return snapshotData(input, today)
+    }
+
+    @Synchronized private fun snapshotData(input: JSONObject?, today: Long): JSONObject {
         val now = System.currentTimeMillis()
         val hidden = com.espitman.sdm.ui.CompletedDownloadsVisibility(context).hiddenIds()
         val records = repository.downloads.value.filterNot { it.state == DownloadState.COMPLETED && it.id in hidden }
@@ -651,7 +505,7 @@ class WebAppBridge(context: Context) {
             .put("refresh", selection.refresh).put("top", selection.top)
             .put("completed", selection.completed).put("incomplete", selection.incomplete)
         val running = (0 until downloads.length()).map { downloads.getJSONObject(it) }.filter { it.getString("id") in active }
-        val stats = downloadStatusCardValues(records, 0, running.sumOf { it.getLong("speed") }, settings.connections)
+        val stats = downloadStatusCardValues(records, today, running.sumOf { it.getLong("speed") }, settings.connections)
         val tree = com.espitman.sdm.data.GroupTree(com.espitman.sdm.data.DownloadGroups.get(context).groups.value)
         val byDownloadId = records.associateBy { it.id }
         val defaultLocation = AppRepositories.saveLocation(context).current().displayLabel
@@ -670,12 +524,13 @@ class WebAppBridge(context: Context) {
                 .filter { com.espitman.sdm.download.DownloadQueuePolicy.readyToStart(it, now) }.map { it.id }))
             .put("stats", JSONObject().put("active", stats.activeCount).put("remaining", stats.remaining)
                 .put("speedLabel", stats.speedValue + " " + stats.speedUnit)
-                .put("connections", stats.connections))
+                .put("connections", stats.connections).put("today", stats.downloadedToday))
             .put("saveLocation", defaultLocation)
             .put("groupFolders", JSONArray(com.espitman.sdm.data.savedGroupFolders(context).map {
                 JSONObject().put("id", it.first).put("name", it.third)
             }))
-            .put("groupPaths", JSONArray(tree.recent().map(tree::path)))
+            .put("completedIds", JSONArray(records.filter { it.state == DownloadState.COMPLETED }.map { it.id }))
+            .put("groupPaths", JSONArray(tree.ordered().map(tree::path)))
             .put("groups", JSONArray(tree.ordered().map { group ->
                 val members = tree.members(group).mapNotNull(byDownloadId::get)
                 val effective = tree.resolved(group)
@@ -699,7 +554,15 @@ class WebAppBridge(context: Context) {
             .put("zone", java.time.ZoneId.systemDefault().id).put("downloads", downloads).put("settings", JSONObject()
                 .put("connections", settings.connections).put("simultaneous", settings.simultaneous)
                 .put("wifiOnly", settings.wifiOnly).put("retryCount", settings.retryCount).put("retryDelaySeconds", settings.retryDelaySeconds)
-                .put("autoResume", settings.autoResume).put("verifyCopies", settings.verifyCopies).put("downloadComplete", settings.downloadComplete).put("speedAlerts", settings.speedAlerts)
+                .put("autoResume", settings.autoResume).put("verifyCopies", settings.verifyCopies).put("allowRoaming", settings.allowRoaming)
+                .put("chargingOnly", settings.battery.chargingOnly).put("pauseLow", settings.battery.pauseLow)
+                .put("threshold", settings.battery.threshold).put("batteryResume", settings.battery.resume)
+                .put("week", JSONArray(WeeklySchedule.week.map { JSONObject().put("id", it.name).put("label", WeeklySchedule.label(it)) }))
+                .put("windows", JSONArray(settings.schedules.map { row ->
+                    JSONObject().put("id", row.id).put("name", row.name).put("enabled", row.enabled)
+                        .put("label", row.dayLabel).put("days", JSONArray(WeeklySchedule.week.filter(row::includes).map { it.name }))
+                        .put("start", WeeklySchedule.time(row.start)).put("end", WeeklySchedule.time(row.end))
+                }))
                 .apply {
                     settings.weeklySchedules?.let { rows ->
                         put("weeklySchedules", JSONArray(rows.map { row ->

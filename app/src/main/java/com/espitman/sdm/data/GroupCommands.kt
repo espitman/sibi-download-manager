@@ -15,6 +15,13 @@ internal class GroupCommands(private val context: Context) {
         val tree = GroupTree(store.groups.value)
         var changed: String? = null
         when (body.getString("command")) {
+            "createForPicker" -> {
+                val path = store.createForPicker(body.optString("parent").ifBlank { null }, body.getString("name"))
+                val updated = GroupTree(store.groups.value)
+                return JSONObject().put("path", path).put("groups", org.json.JSONArray(updated.ordered().map {
+                    JSONObject().put("id", it.id).put("path", updated.path(it)).put("depth", updated.chain(it).size)
+                }))
+            }
             "reparent" -> {
                 store.edit(id) { it.copy(parent = body.optString("parent").ifBlank { null }) }
                 changed = id

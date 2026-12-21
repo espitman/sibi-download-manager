@@ -34,7 +34,7 @@ class WebRouter(
             public -> 4096
             path == "/api/torrent/upload" -> LanHttpServer.MAX_BODY_BYTES
             path.startsWith("/api/batch/") -> 4 * 1024 * 1024
-            path == "/api/backup/review" -> 5 * 1024 * 1024
+            path in setOf("/api/backup/review", "/api/archive/preview", "/api/profiles/import") -> 5 * 1024 * 1024
             else -> 256 * 1024
         }
         if ((request.headers["content-length"]?.toLongOrNull() ?: 0) > limit)

@@ -493,6 +493,13 @@ internal fun FolderChoice(
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("saved_download_folders", 0) }
     var folders by remember { mutableStateOf(prefs.all.mapValues { it.value.toString() }) }
+    androidx.compose.runtime.DisposableEffect(prefs) {
+        val changes = android.content.SharedPreferences.OnSharedPreferenceChangeListener { store, _ ->
+            folders = store.all.mapValues { it.value.toString() }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(changes)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(changes) }
+    }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var saving by rememberSaveable { mutableStateOf(false) }
 

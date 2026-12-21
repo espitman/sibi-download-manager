@@ -69,6 +69,12 @@ internal class WebFolders(private val context: Context) {
             }
         }
 
+    fun treeToken(owner: String, tree: String, name: String): String {
+        val uri = Uri.parse(tree)
+        return token(owner, Folder(tree = tree, document = DC.buildDocumentUriUsingTree(uri, DC.getTreeDocumentId(uri)),
+            name = name, root = tree))
+    }
+
     fun list(owner: String, id: String?): JSONObject {
         if (id == null) {
             val app = AppSpecificDownloadsDirectory.from(context)

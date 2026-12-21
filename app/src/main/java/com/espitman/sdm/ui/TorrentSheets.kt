@@ -1,4 +1,5 @@
 package com.espitman.sdm.ui
+import com.espitman.sdm.domain.selectionTotals
 
 import com.espitman.sdm.notification.rememberTransferNotificationPermissionPreparer
 
@@ -162,7 +163,8 @@ internal fun ColumnScope.TorrentTab(initialLink: String, onDismiss: () -> Unit, 
                         }
                     }
                 }
-                Text("${selected.size} files selected · ${formatBytes(value.files.filter { it.index in selected }.sumOf { it.size })}", color = SdmGold, fontSize = 12.sp)
+                val totals = value.selectionTotals(selected)
+                Text("${totals.count} files selected · ${formatBytes(totals.bytes)}", color = SdmGold, fontSize = 12.sp)
                 Row(Modifier.fillMaxWidth().clickable(enabled = !busy) {
                     folderPicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION))
                 }.border(1.dp, SdmLine, RoundedCornerShape(12.dp)).padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {

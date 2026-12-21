@@ -51,7 +51,7 @@ function renderPairing(title='Control SDM over your local network') {
 }
 function shell(title, content) {
   const nav=['downloads','files','settings'].map(page=>`<button data-page="${page}" class="${state.page===page?'active':''}">${icon(page==='downloads'?'download':page==='files'?'folder':'settings')}${page[0].toUpperCase()+page.slice(1)}</button>`).join('');
-  return `<aside class="sidebar">${logo}<nav aria-label="Main">${nav}</nav><div class="device-status">${icon('phone')}<div>${escapeText(state.device)}<p class="${state.offline?'danger':'green'}"><span class="dot ${state.offline?'offline':''}"></span>${state.offline?'Disconnected':'Connected'}</p></div></div></aside><main class="workspace ${title==='Download details'?'http-details-page':state.page+'-page'}"><header class="topbar">${['downloads','files'].includes(state.page)&&title!=='Download details'?`<div class="mobile-brand" aria-hidden="true">${logo}</div>`:''}${title==='Download details'?button('','back','back','plain details-mobile-back').replace('<button ','<button aria-label="Back to downloads" '):''}<div class="heading"><h1>${title}</h1><p>Downloads run on your phone</p></div><div class="device-chip">${icon('phone')}<div>${escapeText(state.device)}<small class="mobile-device-status ${state.offline?'danger':'green'}">${state.offline?'Disconnected':'Connected'}</small></div></div><label class="search">${icon('search')}<input id="search" type="search" placeholder="Search ${state.page==='files'?'files':'downloads'}…" aria-label="Search ${state.page==='files'?'files':'downloads'}" value="${escapeText(state.query)}"></label>${button('Add download','add','plus','primary')}</header>${state.offline?`<div class="banner connection-banner" role="status">${icon('warning')}<span>Connection lost. Downloads continue on your phone.<br><small>Last sync: ${new Date(state.snapshot?.time||Date.now()).toLocaleTimeString()}</small></span>${button('Retry','refresh')}</div>`:''}${content}</main><nav class="mobile-nav" aria-label="Main">${nav}</nav>`;
+  return `<aside class="sidebar">${logo}<nav aria-label="Main">${nav}</nav><div class="device-status">${icon('phone')}<div>${escapeText(state.device)}<p class="${state.offline?'danger':'green'}"><span class="dot ${state.offline?'offline':''}"></span>${state.offline?'Disconnected':'Connected'}</p></div></div></aside><main class="workspace ${title==='Download details'?'http-details-page':state.page+'-page'}"><header class="topbar">${['downloads','files'].includes(state.page)&&title!=='Download details'?`<div class="mobile-brand" aria-hidden="true">${logo}</div>`:''}${title==='Download details'?button('','back','back','plain details-mobile-back').replace('<button ','<button aria-label="Back to downloads" '):''}<div class="heading"><h1>${title}</h1><p>Downloads run on your phone</p></div><div class="device-chip">${icon('phone')}<div>${escapeText(state.device)}<small class="mobile-device-status ${state.offline?'danger':'green'}">${state.offline?'Disconnected':'Connected'}</small></div></div><label class="search">${icon('search')}<input id="${state.page==='settings'?'settings-query':'search'}" type="search" placeholder="Search ${state.page}…" aria-label="Search ${state.page}" value="${escapeText(state.query)}"></label>${button('Add download','add','plus','primary')}</header>${state.offline?`<div class="banner connection-banner" role="status">${icon('warning')}<span>Connection lost. Downloads continue on your phone.<br><small>Last sync: ${new Date(state.snapshot?.time||Date.now()).toLocaleTimeString()}</small></span>${button('Retry','refresh')}</div>`:''}${content}</main><nav class="mobile-nav" aria-label="Main">${nav}</nav>`;
 }
 function tabRows(key) {
   const tab=state.snapshot?.tabs?.find(tab=>tab.key===key);
@@ -62,7 +62,7 @@ function rows() {return tabRows(state.tab);}
 const collapsedGroups=new Set();
 function renderDownloads() {
   const totals=state.snapshot?.stats||{};
-  const stats=[[totals.active,'active','play'],[escapeText(totals.speedLabel),'total speed','speed'],[escapeText(totals.remaining),'remaining','file'],[totals.connections,'connections','peers']].map(([value,label,glyph])=>`<div class="stat">${icon(glyph)}<div><strong>${value}</strong><small>${label}</small></div></div>`).join('');
+  const stats=[[totals.active,'active','play'],[escapeText(totals.speedLabel),'total speed','speed'],[escapeText(totals.remaining),'remaining','file'],[totals.connections,'connections','peers'],[escapeText(totals.today),'Downloaded today','file']].map(([value,label,glyph])=>`<div class="stat">${icon(glyph)}<div><strong>${value}</strong><small>${label}</small></div></div>`).join('');
   const tabs=(state.snapshot?.tabs||[]).map(tab=>`<button data-tab="${escapeText(tab.key)}" class="${state.tab===tab.key?'active':''}">${escapeText(tab.label)}<span class="count">${tab.count}</span></button>`).join('');
   const layout=state.snapshot?.tabs?.find(t=>t.key===state.tab);
   const body=rows().map((row,index)=>{
@@ -70,13 +70,13 @@ function renderDownloads() {
     const banner=headers.filter(h=>!h.ancestors.some(id=>collapsedGroups.has(id))).map(h=>
       `<tr><td colspan="8"><button style="margin-inline-start:${h.ancestors.length*16}px" data-action="fold-group" data-group="${escapeText(h.id)}">${collapsedGroups.has(h.id)?'▸':'▾'} ${escapeText(h.name)} · ${escapeText(h.summary)} · ${escapeText(h.progress)}</button> <button data-action="groups" data-group="${escapeText(h.id)}">Manage</button></td></tr>`).join('');
     if(layout?.owners?.[row.id]?.some(id=>collapsedGroups.has(id)))return banner;
-    return banner+`<tr class="${state.selected.has(row.id)?'selected':''}" aria-selected="${state.selected.has(row.id)}" data-row-state="${row.state}" data-seeding="${!!row.seeding}" data-id="${escapeText(row.id)}" draggable="${state.tab==='queue'&&row.readyToStart&&!state.offline}"><td><input type="checkbox" data-select="${escapeText(row.id)}" aria-label="Select ${escapeText(row.name)}" ${state.selected.has(row.id)?'checked':''}></td><td><div class="download-identity">${state.tab==='queue'?`<span class="queue-grip" ${row.readyToStart?'':'style="visibility:hidden"'} title="Drag to reorder" aria-hidden="true">${icon('grip')}</span><span class="queue-position" aria-label="Queue position ${index+1}">${index+1}</span>`:''}<div class="name-cell" data-details="${escapeText(row.id)}" tabindex="0" role="button">${icon(row.torrent?'link':'file')}<span>${escapeText(row.name)}</span></div></div></td><td><span class="download-status ${row.seeding||row.state==='DOWNLOADING'?'green':row.state==='FAILED'?'danger':'muted'}"><span class="status-dot" aria-hidden="true"></span>${escapeText(row.status)}</span>${row.state==='FAILED'&&row.error?`<small class="mobile-download-error">${escapeText(row.error)}</small>`:''}</td><td>${percent(row).toFixed(0)}%<div class="progress"><i style="width:${percent(row)}%"></i></div></td><td>${liveSpeed(row.speed,row.id)}<br><small class="muted">${size(row.downloaded)} / ${size(row.total)}</small></td><td>${liveRemaining(row)}</td><td>${row.torrent?row.peers+' peers':row.connections}</td><td><div class="row-actions"><button data-command="${escapeText(row.command)}" data-id="${escapeText(row.id)}" aria-label="${transferLabel(row)}" ${state.offline||!row.command?'disabled':''}>${icon(pauseAction(row)?'pause':'play')}</button><button data-details="${escapeText(row.id)}" aria-label="Download details">${icon('more')}</button></div></td></tr>`;}).join('');
+    return banner+`<tr class="${state.selected.has(row.id)?'selected':''}" aria-selected="${state.selected.has(row.id)}" data-row-state="${row.state}" data-seeding="${!!row.seeding}" data-id="${escapeText(row.id)}" draggable="${state.tab==='queue'&&row.readyToStart&&!state.offline}"><td><input type="checkbox" data-select="${escapeText(row.id)}" aria-label="Select ${escapeText(row.name)}" ${state.selected.has(row.id)?'checked':''}></td><td><div class="download-identity">${state.tab==='queue'?`<span class="queue-grip" ${row.readyToStart?'':'style="visibility:hidden"'} title="Drag to reorder" aria-hidden="true">${icon('grip')}</span><span class="queue-position" aria-label="Queue position ${index+1}">${index+1}</span>`:''}<div class="name-cell" data-details="${escapeText(row.id)}" tabindex="0" role="button">${icon(row.torrent?'link':'file')}<span>${escapeText(row.name)}</span></div></div></td><td><span class="download-status ${row.seeding||row.state==='DOWNLOADING'?'green':row.state==='FAILED'?'danger':'muted'}"><span class="status-dot" aria-hidden="true"></span>${escapeText(row.status)}</span>${row.state==='FAILED'&&row.error?`<small class="mobile-download-error">${escapeText(row.error)}</small>`:''}</td><td>${percent(row).toFixed(0)}%<div class="progress"><i style="width:${percent(row)}%"></i></div></td><td>${(row.copySpeed&&!state.offline?escapeText(row.copySpeed):liveSpeed(row.speed,row.id))}<br><small class="muted">${size(row.downloaded)} / ${size(row.total)}</small></td><td>${liveRemaining(row)}</td><td>${row.torrent?row.peers+' peers':row.connections}</td><td><div class="row-actions"><button data-command="${escapeText(row.command)}" data-id="${escapeText(row.id)}" aria-label="${transferLabel(row)}" ${state.offline||!row.command?'disabled':''}>${icon(pauseAction(row)?'pause':'play')}</button><button data-details="${escapeText(row.id)}" aria-label="Download details">${icon('more')}</button></div></td></tr>`;}).join('');
   const list=body?`<div class="table-wrap downloads-table"><table><colgroup><col class="select-column"><col class="name-column"><col class="status-column"><col class="progress-column"><col class="speed-column"><col class="eta-column"><col class="connections-column"><col class="actions-column"></colgroup><thead><tr><th><input id="select-all" type="checkbox" aria-label="Select all visible downloads"></th><th>Name</th><th>Status</th><th>Progress</th><th>Speed / Size</th><th>ETA</th><th>Connections</th><th>Actions</th></tr></thead><tbody>${body}</tbody></table></div>`:`<div class="panel empty">${icon('download')}<h2>${state.query?'No matching downloads':'No downloads yet'}</h2><p>Add a link or a torrent to start downloading on your phone.</p></div>`;
   const selection=state.snapshot.selection;
   const pauseSelected=selection?.action==='pause';
   const bulkControl=(text,action,glyph,disabled=false,cls='')=>button(text,action,glyph,cls).replace('<button',disabled?'<button disabled':'<button');
   const bulk=state.selected.size?`<div class="bulk download-bulk" role="group" aria-label="Selected downloads"><button class="plain clear-selection" data-action="clear-download-selection" aria-label="Clear selection">${icon('close')}</button><span class="selection">${state.selected.size} selected</span>${bulkControl(pauseSelected?'Pause':'Resume','bulk-toggle',pauseSelected?'pause':'play',!selection?.ids.length)}${button('Priority','bulk-priority','priority')}${bulkControl('Refresh links','bulk-refresh-links','link',!selection?.refresh)}${bulkControl('Move to top','bulk-top','download',!selection?.top)}${button('Remove','bulk-remove','close','danger')}</div>`:'';
-  $('#app').innerHTML=shell('Downloads',`<section class="stats">${stats}</section><nav class="tabs" aria-label="Download filters">${tabs}</nav>${button(state.selected.size?'Group selected':'Groups','groups','layers','plain')}${state.tab==='queue'?button('Queue storage','queue-storage','folder','plain'):''}${list}${bulk}${state.tab==='queue'&&rows().some(row=>row.readyToStart)?`<div class="queue-drop-top" data-queue-drop-top><span>${icon('arrow-up')}Drop here to reorder</span>${button('Move to top','bulk-top',null,'primary').replace('<button',state.selected.size?'<button':'<button disabled')}</div>`:''}`);
+  $('#app').innerHTML=shell('Downloads',`<section class="stats">${stats}</section><nav class="tabs" aria-label="Download filters">${tabs}</nav>${button(state.selected.size?'Group selected':'Groups','groups','layers','plain')}${state.tab==='queue'?button('Queue storage','queue-storage','folder','plain'):''}${state.tab==='completed'?(state.snapshot.completedIds?.length?button('Clear All','clear-completed',null,'plain'):''):button('Download All','all-download',null,'plain')+button('Pause All','all-pause',null,'plain')}${button('Import TXT','txt-import',null,'plain')}${button('Export TXT','txt-export',null,'plain')}${list}${bulk}${state.tab==='queue'&&rows().some(row=>row.readyToStart)?`<div class="queue-drop-top" data-queue-drop-top><span>${icon('arrow-up')}Drop here to reorder</span>${button('Move to top','bulk-top',null,'primary').replace('<button',state.selected.size?'<button':'<button disabled')}</div>`:''}`);
   $('#app').querySelectorAll('.download-bulk>button:not(.clear-selection)').forEach(control=>{control.setAttribute('aria-label',control.textContent.trim());control.title=control.textContent.trim();});
   const selectAll=$('#select-all'),visible=rows();
   if(selectAll){const count=visible.filter(row=>state.selected.has(row.id)).length;selectAll.checked=visible.length>0&&count===visible.length;selectAll.indeterminate=count>0&&count<visible.length;}
@@ -117,7 +117,7 @@ function renderDetails() {
   const transferActions=`${!row.command?'':button(transferLabel(row),pauseAction(row)?'detail-pause':'detail-resume',pauseAction(row)?'pause':'play')}${!row.canCancel?'':button('Cancel','detail-cancel','close','danger')}`;
   const fileActions=`${button('Priority','detail-priority','priority','details-mobile-aux')}${button('Copy link','copy-http-link','link','details-mobile-aux')}${button('Rename','detail-rename','rename')}${button('Verify checksum','verify-checksum','lock')}${button('Open folder','open-download-folder','folder')}${!row.canRefresh?'':button('Refresh link','show-link-refresh','link')}${button('Remove','detail-remove','close','danger')}`;
   const metric=(v,label)=>`<div class="panel"><strong>${v}</strong><small>${label}</small></div>`;
-  $('#app').innerHTML=shell('Download details',`<div class="details-title">${button('','back','back','plain').replace('<button ','<button aria-label="Back to downloads" ')}<h2>${escapeText(row.name)}</h2></div><section class="panel hero http-hero"><div class="http-file-identity">${icon('file')}</div><div class="ring" style="--percent:${percent(row)}"><strong>${percent(row).toFixed(0)}%</strong></div><div class="http-identity"><h2>${escapeText(row.name)}</h2>${row.state==='COMPLETED'?`<span class="completion-badge" role="status">${icon('check-circle')}Completed</span>`:''}<p class="http-source muted">${escapeText(row.technical?.source||'—')}</p><p class="http-destination muted">${escapeText(row.technical?.savePath||'—')}</p><div class="actions details-primary-desktop">${transferActions}${button('Priority','detail-priority','priority')}${button('Copy link','copy-http-link','link')}</div></div><div class="http-mobile-summary"><span>${icon('download')}${size(row.downloaded)} / ${size(row.total)}</span><span>${icon('clock')}${liveRemaining(row)}</span><span class="gold">${icon('speed')}${liveSpeed(row.speed,row.id)}</span></div></section><section class="details-metrics http-metrics">${metric(row.copySpeed==null?liveSpeed(row.speed,row.id):'<span data-copy-speed>'+escapeText(row.copySpeed)+'</span>',row.copySpeed==null?'Download speed':'Copy speed')}${metric(size(row.downloaded)+' / '+size(row.total),'Downloaded')}${metric(liveRemaining(row),'Time remaining')}${metric(row.connections,'Connections')}</section><section class="panel http-history"><div class="form-row" style="margin-top:0"><h3>Speed history</h3><span class="muted">${row.state==='COMPLETED'?'Final 60 sec · Completed':`Last 60 sec · ${liveSpeed(row.speed,row.id)}`}</span></div><div class="http-chart-body"><div class="http-chart-axis" aria-hidden="true"><span>${speed(peak)}</span><span>${speed(peak/2)}</span><span>0</span></div><svg class="chart" role="img" aria-label="Download speed history" viewBox="0 0 1000 160" preserveAspectRatio="none"><path class="grid" d="M0 20h1000M0 65h1000M0 110h1000M0 150h1000"/>${trace}</svg></div><div class="chart-times"><span>60 sec ago</span><span>${row.state==='COMPLETED'?'Completed':'Now'}</span></div></section><div class="actions details-mobile-transfer">${transferActions}</div><details class="http-technical" ${state.httpTechnicalOpen?.[row.id]??(window.innerWidth>760)?'open':''} data-http-technical="${escapeText(row.id)}"><summary>Technical information<span aria-hidden="true">⌄</span></summary><section class="details-grid http-options"><div class="panel detail-option">${icon('clock')}<div><h3>Schedule</h3><p>${escapeText(row.scheduleSummary)}</p></div>${button('Edit','show-schedule')}</div><div class="panel detail-option">${icon('speed')}<div><h3>Speed limit</h3><p>${row.speedLimit?speed(row.speedLimit):'Unlimited'}</p></div>${button('Edit','show-limit')}</div></section><section class="details-grid"><div class="panel detail-option">${icon('folder')}<div><h3>Destination (on phone)</h3><p>${escapeText(row.technical?.savePath||'—')}</p></div></div><div class="panel"><h3>Technical information</h3><dl class="technical-list">${Object.entries({Host:row.technical?.source,Security:row.technical?.security,Resume:row.technical?.resume}).map(([label,value])=>`<div><dt>${escapeText(label)}</dt><dd>${escapeText(value||'—')}</dd></div>`).join('')}</dl></div><div class="panel"><h3>Request headers</h3><p class="muted">Unavailable</p></div><div class="panel"><h3>Segment breakdown</h3><p class="muted">Unavailable</p></div></section><div class="actions details-file-actions">${fileActions}</div></details>${row.error?`<section class="panel"><p class="error">${escapeText(row.error)}</p></section>`:''}`);
+  $('#app').innerHTML=shell('Download details',`<div class="details-title">${button('','back','back','plain').replace('<button ','<button aria-label="Back to downloads" ')}<h2>${escapeText(row.name)}</h2></div><section class="panel hero http-hero"><div class="http-file-identity">${icon('file')}</div><div class="ring" style="--percent:${percent(row)}"><strong>${percent(row).toFixed(0)}%</strong></div><div class="http-identity"><h2>${escapeText(row.name)}</h2>${row.state==='COMPLETED'?`<span class="completion-badge" role="status">${icon('check-circle')}Completed</span>`:''}<p class="http-source muted">${escapeText(row.technical?.source||'—')}</p><p class="http-destination muted">${escapeText(row.technical?.savePath||'—')}</p><div class="actions details-primary-desktop">${transferActions}${button('Priority','detail-priority','priority')}${button('Copy link','copy-http-link','link')}</div></div><div class="http-mobile-summary"><span>${icon('download')}${size(row.downloaded)} / ${size(row.total)}</span><span>${icon('clock')}${liveRemaining(row)}</span><span class="gold">${icon('speed')}${(row.copySpeed&&!state.offline?escapeText(row.copySpeed):liveSpeed(row.speed,row.id))}</span></div></section><section class="details-metrics http-metrics">${metric(row.copySpeed==null?(row.copySpeed&&!state.offline?escapeText(row.copySpeed):liveSpeed(row.speed,row.id)):'<span data-copy-speed>'+escapeText(row.copySpeed)+'</span>',row.copySpeed==null?'Download speed':'Copy speed')}${metric(size(row.downloaded)+' / '+size(row.total),'Downloaded')}${metric(liveRemaining(row),'Time remaining')}${metric(row.connections,'Connections')}</section><section class="panel http-history"><div class="form-row" style="margin-top:0"><h3>Speed history</h3><span class="muted">${row.state==='COMPLETED'?'Final 60 sec · Completed':`Last 60 sec · ${(row.copySpeed&&!state.offline?escapeText(row.copySpeed):liveSpeed(row.speed,row.id))}`}</span></div><div class="http-chart-body"><div class="http-chart-axis" aria-hidden="true"><span>${speed(peak)}</span><span>${speed(peak/2)}</span><span>0</span></div><svg class="chart" role="img" aria-label="Download speed history" viewBox="0 0 1000 160" preserveAspectRatio="none"><path class="grid" d="M0 20h1000M0 65h1000M0 110h1000M0 150h1000"/>${trace}</svg></div><div class="chart-times"><span>60 sec ago</span><span>${row.state==='COMPLETED'?'Completed':'Now'}</span></div></section><div class="actions details-mobile-transfer">${transferActions}</div><details class="http-technical" ${state.httpTechnicalOpen?.[row.id]??(window.innerWidth>760)?'open':''} data-http-technical="${escapeText(row.id)}"><summary>Technical information<span aria-hidden="true">⌄</span></summary><section class="details-grid http-options"><div class="panel detail-option">${icon('clock')}<div><h3>Schedule</h3><p>${escapeText(row.scheduleSummary)}</p></div>${button('Edit','show-schedule')}</div><div class="panel detail-option">${icon('speed')}<div><h3>Speed limit</h3><p>${row.speedLimit?speed(row.speedLimit):'Unlimited'}</p></div>${button('Edit','show-limit')}</div></section><section class="details-grid"><div class="panel detail-option">${icon('folder')}<div><h3>Destination (on phone)</h3><p>${escapeText(row.technical?.savePath||'—')}</p></div></div><div class="panel"><h3>Technical information</h3><dl class="technical-list">${Object.entries({Host:row.technical?.source,Security:row.technical?.security,Resume:row.technical?.resume}).map(([label,value])=>`<div><dt>${escapeText(label)}</dt><dd>${escapeText(value||'—')}</dd></div>`).join('')}</dl></div><div class="panel"><h3>Request headers</h3><p class="muted">Unavailable</p></div><div class="panel"><h3>Segment breakdown</h3><p class="muted">Unavailable</p></div></section><div class="actions details-file-actions">${fileActions}</div></details>${row.error?`<section class="panel"><p class="error">${escapeText(row.error)}</p></section>`:''}`);
   if(state.verifyingChecksum===row.id){const control=$('[data-action="verify-checksum"]');control.disabled=true;control.textContent='Verifying…';}
 }
 function torrentChart(row) {
@@ -126,7 +126,7 @@ function torrentChart(row) {
   return `<section class="panel torrent-chart"><div class="form-row"><h3>Speed history</h3><span class="chart-legend"><span>● Download</span><span>● Upload</span></span></div><div class="torrent-chart-plot"><div class="chart-axis" aria-hidden="true">${[peak,peak*2/3,peak/3,0].map((rate,index)=>`<span style="top:${(10+index*140/3)/160*100}%">${rate===0?'0':speed(rate)}</span>`).join('')}</div><svg class="chart" viewBox="0 0 1000 160" preserveAspectRatio="none" aria-label="Torrent download and upload speed over the last 60 seconds"><path class="grid" d="M0 10h1000M0 56.67h1000M0 103.33h1000M0 150h1000"/>${historyTrace(down,peak,now)}${historyTrace(up,peak,now,'upload-line')}</svg></div><div class="chart-times"><span>60 sec ago</span><span>Now</span></div></section>`;
 }
 function torrentDetailsFiles(row,details) {
-  return `<section class="panel"><h3>Selected files (${details.files.filter(file=>file.selected).length} of ${details.files.length})</h3><div class="torrent-detail-files">${details.files.map(file=>{
+  return `<section class="panel"><h3>Selected files (${details.selectedCount} of ${details.fileCount})</h3><div class="torrent-detail-files">${details.files.map(file=>{
     const progress=file.progress;
     return `<div class="torrent-detail-file"><input type="checkbox" ${file.selected?'checked':''} disabled aria-label="${escapeText(file.path)} ${file.selected?'selected':'not selected'}"><span class="torrent-file-name">${icon('file')}${escapeText(file.path)}</span><span>${size(file.size)}</span><div class="progress"><span style="width:${progress??0}%"></span></div><small>${progress==null?'—':progress.toFixed(0)+'%'}</small></div>`;
   }).join('')}</div></section>`;
@@ -134,7 +134,7 @@ function torrentDetailsFiles(row,details) {
 function renderTorrentDetails(row) {
   const details=state.torrentDetails.get(row.id);
   const action=pauseAction(row)?'detail-pause':'detail-resume';
-  const metrics=[[liveSpeed(row.speed,row.id),'Download speed','arrow-down','green'],[liveSpeed(row.uploadRate,row.id,'uploadRate'),'Upload speed','arrow-up','gold'],[row.peers,'Peers','peers',''],[row.seeds,'Seeds','peers',''],[liveRemaining(row),'Estimated time','clock','']].map(([value,label,glyph,color])=>`<div class="panel torrent-metric">${icon(glyph,color)}<div><strong>${value}</strong><small>${label}</small></div></div>`).join('');
+  const metrics=[[(row.copySpeed&&!state.offline?escapeText(row.copySpeed):liveSpeed(row.speed,row.id)),'Download speed','arrow-down','green'],[liveSpeed(row.uploadRate,row.id,'uploadRate'),'Upload speed','arrow-up','gold'],[row.peers,'Peers','peers',''],[row.seeds,'Seeds','peers',''],[liveRemaining(row),'Estimated time','clock','']].map(([value,label,glyph,color])=>`<div class="panel torrent-metric">${icon(glyph,color)}<div><strong>${value}</strong><small>${label}</small></div></div>`).join('');
   const heading=`<section class="panel torrent-hero">${button('Back to downloads','back','back','plain')}<div class="torrent-title"><div><h2>${escapeText(row.name)}</h2><p class="${row.state==='DOWNLOADING'?'green':'muted'}"><span class="dot ${row.state==='FAILED'?'offline':row.state==='DOWNLOADING'||row.seeding?'':'neutral'}"></span>${row.checking?'Checking files':escapeText(row.status)}</p></div><div class="actions">${row.command?button(transferLabel(row),action,pauseAction(row)?'pause':'play',row.seeding?'danger':''):''}${!row.canCancel?'':button('Cancel','detail-cancel','close','danger')}${button('Priority','detail-priority','priority')}${button('Copy magnet','copy-magnet','link')}${button('Open folder','open-download-folder','folder')}</div></div><div class="torrent-total"><strong>${percent(row).toFixed(0)}%</strong><div class="progress"><span style="width:${percent(row)}%"></span></div><span>${size(row.downloaded)} / ${size(row.total)}</span></div><section class="details-metrics torrent-metrics">${metrics}</section><nav class="tabs torrent-detail-tabs" aria-label="Torrent details">${['overview','files','peers'].map(tab=>`<button data-torrent-tab="${tab}" class="${state.torrentTab===tab?'active':''}">${tab[0].toUpperCase()+tab.slice(1)}</button>`).join('')}</nav></section>`;
   let content=details?.error?`<section class="panel"><p class="error">${escapeText(details.error)}</p>${button('Retry','reload-torrent-details')}</section>`:!details?'<section class="panel" role="status">Loading torrent information…</section>':'';
   if(details&&!details.error) {
@@ -195,11 +195,21 @@ function renderFiles() {
     return `<tr class="${state.fileSelected.has(fileKey(file))?'selected':''}"><td><input type="checkbox" data-file-select="${key}" aria-label="Select ${escapeText(file.name)}" ${state.fileSelected.has(fileKey(file))?'checked':''}></td><td><div class="name-cell ${file.folderEntry?'folder-name':''}">${icon(file.folderEntry?'folder':'file')}${file.folderEntry?`<button class="plain" data-file-folder="${escapeText(file.id)}">${escapeText(file.name)}</button>`:`<span>${escapeText(file.name)}</span>`}</div></td><td>${escapeText(fileTypeLabel(file))}</td><td>${size(file.size)}</td><td>${escapeText(fileDateLabel(file))}</td><td><button class="plain" data-file-menu="${key}" aria-label="Actions for ${escapeText(file.name)}" aria-expanded="${state.fileMenu===fileKey(file)}">${icon('more')}</button></td></tr>`;
   }).join('');
   const selected=selectedFiles();
-  const selection=selected.length?`<div class="bulk file-bulk"><span>${selected.length} selected (${size(selected.reduce((sum,file)=>sum+file.size,0))})</span>${selected.length===1?fileActions(selected[0])+(selected[0].folderEntry?'':`<button class="file-bulk-more" data-file-menu="${escapeText(fileKey(selected[0]))}" aria-label="More file actions" title="More file actions" aria-expanded="${state.fileMenu===fileKey(selected[0])}">${icon('more')}</button>`):selected.every(file=>file.canManage)?button('Move','move-selected-files','folder')+button('Delete','delete-selected-files','close','danger'):''}</div>`:'';
+  const selection=selected.length?`<div class="bulk file-bulk"><span id="file-selection-total">…</span>${selected.length===1?fileActions(selected[0])+(selected[0].folderEntry?'':`<button class="file-bulk-more" data-file-menu="${escapeText(fileKey(selected[0]))}" aria-label="More file actions" title="More file actions" aria-expanded="${state.fileMenu===fileKey(selected[0])}">${icon('more')}</button>`):selected.length>1?button('Move','move-selected-files','folder')+button('Delete','delete-selected-files','close','danger'):''}</div>`:'';
   const folderName=state.files?.find(file=>file.id===state.fileFolder)?.folder;
   const toolbar=`<section class="panel file-toolbar"><div class="file-breadcrumb">${button('Phone','files-root','home','plain')}<span>›</span><span>${escapeText(state.fileLocation)}</span>${folderName?`<span>›</span><strong>${escapeText(folderName)}</strong>`:''}</div><div class="actions"><button class="${state.fileView==='list'?'active':''}" data-file-view="list" aria-label="List view">${icon('list')}</button><button class="${state.fileView==='grid'?'active':''}" data-file-view="grid" aria-label="Grid view">${icon('grid')}</button><label>Type <select id="file-filter">${['All','Video','Audio','Documents','Apk','Archives'].map(value=>`<option value="${value}" ${state.fileFilter===value?'selected':''}>${value==='Apk'?'APK':value}</option>`).join('')}</select></label><label>Sort <select id="file-sort"><option value="name" ${state.fileSort==='name'?'selected':''}>Name (A–Z)</option><option value="newest" ${state.fileSort==='newest'?'selected':''}>Newest first</option><option value="oldest" ${state.fileSort==='oldest'?'selected':''}>Oldest first</option><option value="size" ${state.fileSort==='size'?'selected':''}>Size</option></select></label></div></section>`;
   const listing=state.fileView==='grid'?`<div class="file-grid">${files.map(file=>`<section class="panel file-tile"><label><input type="checkbox" data-file-select="${escapeText(fileKey(file))}" aria-label="Select ${escapeText(file.name)}" ${state.fileSelected.has(fileKey(file))?'checked':''}>${icon(file.folderEntry?'folder':'file')}</label><strong>${escapeText(file.name)}</strong><small>${size(file.size)}</small><div class="actions file-icon-actions">${fileActions(file,true)}</div></section>`).join('')}</div>`:`<div class="table-wrap files-table"><table><colgroup><col class="file-select-column"><col class="file-name-column"><col class="file-type-column"><col class="file-size-column"><col class="file-date-column"><col class="file-actions-column"></colgroup><thead><tr><th><input type="checkbox" id="file-select-all" aria-label="Select all visible files" ${files.length&&files.every(file=>state.fileSelected.has(fileKey(file)))?'checked':''}></th><th>Name</th><th>Type</th><th>Size</th><th>Date modified</th><th>Actions</th></tr></thead><tbody>${columns}</tbody></table></div>`;
   $('#app').innerHTML=shell('Files',`<div class="files-heading"><p class="muted">Browse and manage files on your phone.</p>${storage}</div>${toolbar}${files.length?listing:`<div class="panel empty">${icon('folder')}<h2>${state.files===null?'Loading phone files…':state.query||state.fileFilter!=='All'?'No matching files':'No completed files yet'}</h2><p>Completed downloads stay on your phone.</p></div>`}${selection}`);
+  const total=$('#file-selection-total');
+  if(total){
+    const controls=$('.file-bulk').querySelectorAll('[data-action="move-selected-files"],[data-action="delete-selected-files"]');
+    controls.forEach(c=>c.hidden=true);
+    api('files/selection',{selected:selected.map(fileKey)}).then(summary=>{
+      if(!total.isConnected)return;
+      total.textContent=summary.count+' selected ('+size(summary.bytes)+')';
+      controls.forEach(c=>c.hidden=!summary.canManage);
+    }).catch(error=>{if(total.isConnected)total.textContent=error.message;});
+  }
   mountFileMenu(files);
 }
 function fileMenuPlacement(anchor,width,height,viewportWidth,viewportHeight) {
@@ -231,7 +241,7 @@ document.addEventListener('scroll',event=>{if(state.fileMenu&&!event.target.clos
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&state.fileMenu){event.preventDefault();closeFileMenu(true);}});
 function findFile(key) {return visibleFiles().find(file=>fileKey(file)===key);}
 async function showFileMove(files) {
-  if(!files.length||files.some(file=>!file.canManage))throw new Error('Select completed files or torrent folders to move');
+  if(!files.length)throw new Error('Select completed files or torrent folders to move');
   const picker={files,listing:null,loading:false,error:'',selected:null};state.movePicker=picker;
   renderMovePicker();await loadMoveFolders(null,picker);
 }
@@ -273,7 +283,7 @@ function showFileRename(file) {
 }
 function showFileDelete(files) {
   if(!files.length)return;
-  if(files.some(file=>!file.canManage))throw new Error('Select the torrent folder to delete its downloaded files');
+
   state.fileDelete=files;
   showModal('Delete files from phone?',`<p class="error">This permanently deletes the selected files from your phone.</p><p>${files.length} selected</p><div class="file-delete-list">${files.map(file=>`<p>${icon(file.folderEntry?'folder':'file')}${escapeText(file.name)} <span class="muted">${size(file.size)}</span></p>`).join('')}</div><p class="muted">${files.some(file=>file.folderEntry)?'Deleting a torrent folder removes every downloaded file in that torrent. ':''}Removing a download from the queue is a separate action.</p><p id="file-operation-error" class="error" role="alert"></p>`,button('Delete files','confirm-file-delete',null,'danger'));
 }
@@ -352,7 +362,7 @@ async function updateScheduleSummary() {
 }
 function showBulkLinkRefresh() {
   const rows=state.snapshot.downloads.filter(row=>state.selected.has(row.id));
-  if(!rows.length||rows.some(row=>!row.canRefresh))return toast('Select incomplete HTTP downloads to refresh their links');
+  if(!rows.length||!state.snapshot.selection.refresh)return toast('Select incomplete HTTP downloads to refresh their links');
   state.bulkLink={ids:rows.map(row=>row.id),targets:new Map(),restarts:new Set(),review:null};
   showModal('Refresh selected links',`<p class="muted">${rows.length} downloads selected. Active downloads pause while checking.</p><label for="bulk-link-urls">New download links (one per line)</label><textarea id="bulk-link-urls" placeholder="https://example.com/file.zip"></textarea><div id="bulk-link-review" role="status"></div><p id="bulk-link-error" class="error" role="alert"></p>`,button('Check links','check-bulk-links','link','primary'));
 }
@@ -431,7 +441,8 @@ function showLimit(row) {
   showModal('Individual speed limit',`<p class="muted">Set a download speed limit for this item.</p><section class="panel limit-unlimited"><label class="switch-row"><span><strong>Unlimited</strong><small>No per-download limit (uses global limit)</small></span><input type="checkbox" id="limit-unlimited" ${unlimited?'checked':''}></label></section><label for="limit-value">Limit to</label><div class="limit-inputs"><input id="limit-value" type="number" min="0.001" step="any" value="${amount}" ${unlimited?'disabled':''}><select id="limit-unit" aria-label="Speed limit unit" ${unlimited?'disabled':''}><option ${unit==='KB/s'?'selected':''}>KB/s</option><option ${unit==='MB/s'?'selected':''}>MB/s</option></select></div><label>Presets</label><div class="presets">${button('100 KB/s','limit-100')}${button('300 KB/s','limit-300')}${button('1 MB/s','limit-1mb')}</div><p class="muted schedule-zone">This limit only applies to this download.</p><p id="limit-error" class="error" role="alert"></p>`,button('Apply','apply-limit',null,'primary'));
   updateLimitPresets();
 }
-async function showRemoval(ids) {
+async function showRemoval(ids,completedOnly=false) {
+  state.completedOnly=completedOnly;
   const records=state.snapshot.downloads.filter(row=>ids.includes(row.id));
   if(!records.length)return toast('Downloads no longer exist');
   state.pendingRemoval=records.map(row=>row.id);
@@ -440,7 +451,7 @@ async function showRemoval(ids) {
   showModal(completed&& !incomplete?'Remove from Completed?':'Delete selected downloads?',`<p>${escapeText(message)}</p>${completed?`<label class="switch-row"><span><strong>Keep downloaded files</strong><small>${completed} completed file${completed===1?'':'s'} will remain in Files</small></span><input id="remove-keep-files" type="checkbox" checked></label>`:''}<p id="remove-error" class="error" role="alert"></p>`,button(completed?'Remove only':'Delete','confirm-remove',null,completed?'primary':'danger'),'Keep');
 }
 function addTabs(active) {return `<nav class="tabs add-tabs">${[['links','Links'],['magnet','Magnet'],['torrent-file','Torrent file'],['batch','Batch Generator']].map(([mode,label])=>`<button data-action="add-${mode}" class="${active===mode?'active':''}">${label}</button>`).join('')}</nav>`;}
-function addOptions(httpOptions=false) {return `<section class="add-destination" aria-label="Download destination"><div class="add-destination-row"><div class="destination-summary"><span class="destination-symbol">${icon('folder')}</span><div><span class="destination-caption">Destination folder on phone</span><strong id="destination-name">${escapeText(state.addDestination?.name||state.snapshot.saveLocation||'Selected save folder')}</strong></div></div><div class="destination-actions">${button('Choose folder','choose-destination','folder')}${button('Use default','default-destination')}</div></div><div id="destination-folders" hidden></div><p id="destination-error" class="error" role="alert"></p></section><div class="add-start" role="radiogroup" aria-label="When to download"><label><input type="radio" name="add-start" value="now" aria-label="Start now" checked><span><strong>Start now</strong><small>Begin downloading</small></span></label><label><input type="radio" name="add-start" value="queue" aria-label="Queue (download later)"><span><strong>Queue</strong><small>Download later</small></span></label></div>${httpOptions?`<div class="add-submit-options"><label for="add-schedule-kind">Schedule (optional)<select id="add-schedule-kind"><option value="NONE">No schedule</option><option value="ONCE">Scheduled</option><option value="DAILY">Daily window</option></select></label><div id="add-schedule-once" hidden><label for="add-schedule-start">Start at<input id="add-schedule-start" type="datetime-local"></label><label for="add-schedule-end">Stop at (optional)<input id="add-schedule-end" type="datetime-local"></label></div><div id="add-schedule-daily" hidden><label>Resume at${timeControl('id="add-daily-start"','01:00','Resume at')}</label><label>Pause at${timeControl('id="add-daily-end"','07:00','Pause at')}</label></div><label>Individual speed limit (optional)<div class="limit-inputs"><input id="add-limit-value" type="text" inputmode="decimal" placeholder="Unlimited" aria-label="Individual speed limit"><select id="add-limit-unit" aria-label="Speed limit unit"><option>MB/s</option><option>KB/s</option></select></div></label></div>`:''}`;}
+function addOptions(httpOptions=false) {return `<section class="add-destination" aria-label="Download destination"><div class="add-destination-row"><div class="destination-summary"><span class="destination-symbol">${icon('folder')}</span><div><span class="destination-caption">Destination folder on phone</span><strong id="destination-name">${escapeText(state.addDestination?.name||state.snapshot.saveLocation||'Selected save folder')}</strong></div></div><div class="destination-actions">${button('Choose folder','choose-destination','folder')}${button('Use default','default-destination')}</div></div>${button('Saved folders','saved-list','folder','plain')}${button('Queue storage','show-space',null,'plain')}<div id="add-space"></div><p id="site-destination"  class="muted"></p><div id="destination-folders"  hidden></div><p id="destination-error" class="error" role="alert"></p></section><div class="add-start" role="radiogroup" aria-label="When to download"><label><input type="radio" name="add-start" value="now" aria-label="Start now" checked><span><strong>Start now</strong><small>Begin downloading</small></span></label><label><input type="radio" name="add-start" value="queue" aria-label="Queue (download later)"><span><strong>Queue</strong><small>Download later</small></span></label></div>${httpOptions?`<div class="add-submit-options"><label for="add-schedule-kind">Schedule (optional)<select id="add-schedule-kind"><option value="NONE">No schedule</option><option value="ONCE">Scheduled</option><option value="DAILY">Daily window</option></select></label><div id="add-schedule-once" hidden><label for="add-schedule-start">Start at<input id="add-schedule-start" type="datetime-local"></label><label for="add-schedule-end">Stop at (optional)<input id="add-schedule-end" type="datetime-local"></label></div><div id="add-schedule-daily" hidden><label>Resume at${timeControl('id="add-daily-start"','01:00','Resume at')}</label><label>Pause at${timeControl('id="add-daily-end"','07:00','Pause at')}</label></div><label>Individual speed limit (optional)<div class="limit-inputs"><input id="add-limit-value" type="text" inputmode="decimal" placeholder="Unlimited" aria-label="Individual speed limit"><select id="add-limit-unit" aria-label="Speed limit unit"><option>MB/s</option><option>KB/s</option></select></div></label></div>`:''}`;}
 async function loadDestinationFolders(id=null) {
   const area=$('#destination-folders');if(!area)return;area.hidden=false;
   area.innerHTML='<p role="status">Loading phone folders…</p>';$('#destination-error').textContent='';
@@ -452,7 +463,7 @@ async function loadDestinationFolders(id=null) {
   } catch(error) {if(area.isConnected){area.innerHTML='';$('#destination-error').textContent=error.message;}}
 }
 function selectDestination(id,name) {
-  state.addDestination={id,name};$('#destination-name').textContent=name;
+  state.addDestination={id,name};updateDestination();$('#destination-name').textContent=name;
   $('#destination-folders').hidden=true;$('#destination-error').textContent='';
 }
 async function pasteLinks() {
@@ -535,13 +546,13 @@ async function reviewLinks() {
   const input=$('#links'),output=$('#http-review');
   if(!input?.isConnected||!output?.isConnected||!$('#modal').open||state.httpSubmitting)return;
   const text=input.value,links=text.split(/\r?\n/).map(value=>value.trim()).filter(Boolean);
-  if(!links.length){output.textContent='';return;}
+  if(!links.length){output.textContent='';if($('#site-destination'))$('#site-destination').textContent='';return;}
   if(state.reviewingLinks){state.reviewAgain=true;return;}
   state.reviewingLinks=true;state.reviewAgain=false;output.textContent='Checking links…';
   try {
     const result=await api('downloads/review',{links});
     if(!input.isConnected||input.value!==text||!output.isConnected||!$('#modal').open)return;
-    state.linkDraft={text,links,rows:result.results,copies:{},skipPlan:result.skipPlan};
+    updateDestination();state.linkDraft={text,links,rows:result.results,copies:{},skipPlan:result.skipPlan};
     state.reviewScheduled=false;
     const summary=result.duplicates||result.invalid
       ? `<p class="muted">${result.unique} unique · ${result.duplicates} duplicate${result.duplicates===1?'':'s'} · ${result.invalid} invalid</p>`
@@ -580,7 +591,7 @@ function showBatch(source='') {
     </section>
     <section id="batch-review" hidden>${groupInput()}${addOptions()}
       ${button('Update preview','batch-preview','refresh')}${button('Check links','batch-check','link')}
-      <div id="batch-rows"></div>
+      ${button('Select all','select-generated')}${button('Deselect all','clear-generated')}<div id="batch-rows"></div>
     </section></fieldset><p role="status" id="batch-status"></p>`;
   showModal('Batch Generator',content,'<button hidden data-action="batch-cancel">Cancel check</button><button hidden class="primary" data-action="batch-add">Add selected</button>');
 }
@@ -591,10 +602,10 @@ function renderBatchRows(area,rows) {
     <label>Custom filename<input class="batch-name" value="${escapeText(row.overrideName)}"></label>
     <span class="error">${escapeText(row.error)}</span> <small>${escapeText(row.status)}</small>
     ${button('Remove','batch-remove','delete','plain')}</div>`).join('');
-  area.querySelectorAll('.batch-row').forEach((el,i)=>{el.draft=rows[i];});
+  area.querySelectorAll('.batch-row').forEach((el,i)=>{el.draft=rows[i];});updateDestination();
 }
 async function batchAction(action,control){
-  if(action==='batch-remove'){control.closest('.batch-row').remove();return;}
+  if(action==='batch-remove'){control.closest('.batch-row').remove();return updateDestination();}
   if(action==='batch-cancel')return api('batch/cancel',{});
   const fields=$('#batch-fields'), area=$('#batch-rows'), message=$('#batch-status');
   if(!fields||fields.disabled)return;
@@ -652,8 +663,7 @@ async function resolveTorrent(file=null) {
   $('#torrent-error').textContent='';
   $('#modal').querySelectorAll('[data-action^="add-"],[data-action="resolve-torrent"],[data-action="choose-torrent"],input,textarea').forEach(control=>control.disabled=true);
   try {
-    if(file&&(!file.size||file.size>8*1024*1024))throw new Error('Choose a torrent file up to 8 MB');
-    const result=file?await api('torrent/upload',await file.arrayBuffer(),{contentType:'application/x-bittorrent'}):await api('torrent/resolve',{link:$('#torrent-link').value.trim()});
+    const result=file?await api('torrent/upload',file,{contentType:'application/x-bittorrent'}):await api('torrent/resolve',{link:$('#torrent-link').value.trim()});
     if(state.torrent!==draft){await api('torrent/cancel',{id:result.id});return;}
     draft.id=result.id;
   }catch(error){if(state.torrent===draft){state.torrent=null;$('#torrent-error').textContent=error.message;progress.innerHTML='';$('#modal').querySelectorAll('button,input,textarea').forEach(control=>control.disabled=false);}}
@@ -674,23 +684,35 @@ function torrentFileRows(draft) {
     const indent=Math.min(depth,6)*18;
     if(child.file){const file=child.file;return `<tr><td><input type="checkbox" data-torrent-select="${file.index}" ${draft.selected.has(file.index)?'checked':''} aria-label="Select ${escapeText(file.path)}"></td><td><span class="torrent-path" style="padding-left:${indent}px">${icon('file')}${escapeText(child.name)}</span></td><td>${size(file.size)}</td></tr>`;}
     const collapsed=draft.closedFolders?.has(child.key);
-    return `<tr class="torrent-group"><td><input type="checkbox" data-torrent-group="${escapeText(child.key)}" aria-label="Select folder ${escapeText(child.key)}"></td><td><button class="plain torrent-path" style="padding-left:${indent}px" data-torrent-collapse="${escapeText(child.key)}" aria-expanded="${!collapsed}">${icon('folder')}${escapeText(child.name)} (${child.files.length})</button></td><td>${size(child.files.reduce((n,file)=>n+file.size,0))}</td></tr>${collapsed?'':render(child,depth+1)}`;
+    return `<tr class="torrent-group"><td><input type="checkbox" data-torrent-group="${escapeText(child.key)}" aria-label="Select folder ${escapeText(child.key)}"></td><td><button class="plain torrent-path" style="padding-left:${indent}px" data-torrent-collapse="${escapeText(child.key)}" aria-expanded="${!collapsed}">${icon('folder')}${escapeText(child.name)} (${draft.folderSizes[child.key].count})</button></td><td>${size(draft.folderSizes[child.key].bytes)}</td></tr>${collapsed?'':render(child,depth+1)}`;
   }).join('');
   return render(root,0);
 }
 function showTorrentContents(draft) {
-  const total=draft.files.reduce((n,file)=>n+file.size,0);
+  const total=draft.totals.bytes;
   draft.selected=new Set(draft.files.map(file=>file.index));
-  showModal('Select files to download',`<div class="torrent-heading">${icon('folder')}<div><strong>${escapeText(draft.name)}</strong><p class="muted">${draft.files.length} ${draft.files.length===1?'file':'files'} · ${size(total)}</p></div></div><div class="torrent-files"><table><thead><tr><th><input id="torrent-select-all" type="checkbox" checked aria-label="Select all torrent files"></th><th>Name</th><th>Size</th></tr></thead><tbody>${torrentFileRows(draft)}</tbody></table></div><div class="panel torrent-selected"><span>Selected</span><strong id="torrent-selected-total">${draft.files.length} ${draft.files.length===1?'file':'files'} · ${size(total)}</strong></div>${addOptions()}<label class="switch-row"><span><strong>Seed after completion</strong><small>Continue seeding this torrent after the download finishes</small></span><input id="torrent-seed" type="checkbox"></label><p id="torrent-error" class="error" role="alert"></p>`,button('Add selected files','submit-torrent',null,'primary'));
+  showModal('Select files to download',`<div class="torrent-heading">${icon('folder')}<div><strong>${escapeText(draft.name)}</strong><p class="muted">${draft.totals.count} ${draft.totals.count===1?'file':'files'} · ${size(total)}</p></div></div><div class="torrent-files"><table><thead><tr><th><input id="torrent-select-all" type="checkbox" checked aria-label="Select all torrent files"></th><th>Name</th><th>Size</th></tr></thead><tbody>${torrentFileRows(draft)}</tbody></table></div><div class="panel torrent-selected"><span>Selected</span><strong id="torrent-selected-total">${draft.totals.count} ${draft.totals.count===1?'file':'files'} · ${size(total)}</strong></div>${addOptions()}<label class="switch-row"><span><strong>Seed after completion</strong><small>Continue seeding this torrent after the download finishes</small></span><input id="torrent-seed" type="checkbox"></label><p id="torrent-error" class="error" role="alert"></p>`,button('Add selected files','submit-torrent',null,'primary'));
   updateTorrentSelected();
 }
 function updateTorrentSelected() {
   const draft=state.torrent;if(!draft?.selected)return;
-  $('#torrent-selected-total').textContent=`${draft.selected.size} ${draft.selected.size===1?'file':'files'} · ${size(draft.files.filter(file=>draft.selected.has(file.index)).reduce((n,file)=>n+file.size,0))}`;
-  $('#modal').querySelectorAll('[data-torrent-group]').forEach(input=>{const files=draft.groups.get(input.dataset.torrentGroup).files;const count=files.filter(file=>draft.selected.has(file.index)).length;input.checked=count===files.length;input.indeterminate=count>0&&count<files.length;});
-  $('#torrent-select-all').checked=draft.selected.size===draft.files.length;
-  $('#torrent-select-all').indeterminate=draft.selected.size>0&&draft.selected.size<draft.files.length;
-  $('[data-action="submit-torrent"]').disabled=draft.selected.size===0;
+  const output=$('#torrent-selected-total'),submit=$('[data-action="submit-torrent"]');
+  const revision=draft.revision=(draft.revision||0)+1;
+  submit.disabled=true;
+  output.textContent='…';
+  api('torrent/selection',{id:draft.id,selected:[...draft.selected]}).then(summary=>{
+    if(!output.isConnected||revision!==draft.revision)return;
+    output.textContent=summary.count+' files · '+size(summary.bytes);
+    $('#modal').querySelectorAll('[data-torrent-group]').forEach(input=>{
+      const group=summary.folders[input.dataset.torrentGroup];
+      input.checked=group.all;input.indeterminate=group.partial;
+    });
+    $('#torrent-select-all').checked=summary.all;
+    $('#torrent-select-all').indeterminate=summary.partial;
+    submit.disabled=!summary.canManage;
+  }).catch(error=>{if(output.isConnected&&revision===draft.revision)output.textContent=error.message;});
+
+
 }
 async function pollTorrent() {
   const draft=state.torrent;
@@ -722,8 +744,7 @@ async function reviewBackup(file) {
   try {
     await cancelBackupReview();
     $('[data-action="restore-backup"]')?.remove();$('.backup-review')?.remove();
-    if(file.size<1||file.size>5*1024*1024)throw new Error('Choose an SDM backup up to 5 MB');
-    const review=await api('backup/review',await file.arrayBuffer(),{contentType:'application/octet-stream'});
+    const review=await api('backup/review',file,{contentType:'application/octet-stream'});
     if(authorized())showBackupRestore(review,file.name);
   }catch(error){if($('#backup-error'))$('#backup-error').textContent=error.message;}
   finally{state.backupWorking=false;if(control.isConnected)control.disabled=false;}
@@ -736,13 +757,12 @@ function renderSettings() {
   const field=(title,subtitle,control)=>`<label class="form-row"><span><strong>${title}</strong><p>${subtitle}</p></span>${control}</label>`;
   const toggle=(key,title,subtitle)=>field(title,subtitle,`<input data-setting="${key}" type="checkbox" ${s[key]?'checked':''}>`);
   const select=(key,values)=>`<select data-setting="${key}">${values.map(v=>`<option value="${v}" ${v===s[key]?'selected':''}>${v}</option>`).join('')}</select>`;
-  const scheduleFields=s.weeklySchedules ? s.weeklySchedules.map(row=>{
-    const time=(fieldName,title)=>field(title,escapeText(row.days),timeControl('data-setting="'+row.key+fieldName+'" data-time-minute',minuteLabel(s[row.key+fieldName]),title));
-    return toggle(row.key+'enabled',escapeText(row.name),escapeText(row.days))+time('start','Resume at')+time('end','Pause at');
-  }).join('')+'<p class="muted">Add schedules and choose repeat days on your phone.</p>' : `${toggle('dailyBulkScheduleEnabled','Daily resume and pause','Phone time zone: '+escapeText(state.snapshot.zone))}${field('Resume at','Start the daily download window',timeControl('data-setting="dailyResumeMinute" data-time-minute',minuteLabel(s.dailyResumeMinute),'Resume at'))}${field('Pause at','End the daily download window',timeControl('data-setting="dailyPauseMinute" data-time-minute',minuteLabel(s.dailyPauseMinute),'Pause at'))}`;
-  $('#app').innerHTML=shell('Settings',`<nav class="tabs settings-tabs" aria-label="Settings sections">${["General","Downloads","Storage","Web panel","Backup"].map(label=>`<button data-settings-tab="${label}" class="${(state.settingsTab||"Downloads")===label?"active":""}">${label}</button>`).join('')}</nav><section class="settings-grid"><div class="panel"><h3>Download concurrency</h3>${field('Connections per download','Maximum parallel streams',select('connections',[8,16,24,32]))}${field('Simultaneous downloads','Maximum active downloads',numberSetting('simultaneous',s.simultaneous,1,10,'Simultaneous downloads'))}${toggle('autoResume','Auto resume','Resume interrupted downloads when SDM starts')}</div><div class="panel"><h3>Automatic retry</h3>${field('Retry count','Only temporary failures are retried',numberSetting('retryCount',s.retryCount,0,10,'Retry count'))}${field('Retry delay','Maximum 3 minutes',`<select data-setting="retryDelaySeconds">${[1,2,3,4,5,6,7,8,9,...Array.from({length:18},(_,i)=>(i+1)*10)].map(v=>`<option value="${v}" ${v===s.retryDelaySeconds?'selected':''}>${v}s</option>`).join('')}</select>`)}</div><div class="panel"><h3>Network</h3>${toggle('wifiOnly','Wi-Fi only','Pause downloads on mobile data')}</div><div class="panel"><h3>Scheduled downloads</h3>${scheduleFields}</div><div class="panel"><h3>Speed limit</h3>${toggle('unlimitedSpeed','Unlimited','No global download speed limit')}${field('Limit to','MB/s · shared by active downloads',numberSetting('speedLimitMbps',s.speedLimitMbps,1,30,'Global speed limit'))}${toggle('speedLimitWifiOnly','Apply limit on Wi-Fi only','The global limit applies only on Wi-Fi')}</div><div class="panel"><h3>Notifications</h3>${toggle('downloadComplete','Download complete','Notify when a download finishes')}${toggle('speedAlerts','Speed alerts','Notify when download speed changes')}</div><div class="panel"><h3>Appearance</h3>${field('Theme','Phone app appearance',select('theme',['dark','light']))}${field('Language','English','<span class="muted">English</span>')}</div><div class="panel"><h3>About SDM</h3>${field('SDM version','Sibi Download Manager',`<span class="muted">${escapeText(state.snapshot.appVersion)}</span>`)}</div><div class="panel"><h3>Reset settings</h3><p class="muted" style="margin:12px 0 20px">Restore SDM defaults. Downloads and saved files are kept.</p><div class="actions">${button('Reset settings','show-reset-settings',null,'danger')}</div></div><div class="panel"><h3>Backup & restore</h3><p class="muted">Download list and app settings</p><div class="actions backup-actions">${button('Export backup','show-backup-export','download')}${button('Restore backup','show-backup-restore','folder')}</div></div><div class="panel"><h3>Storage</h3>${toggle('verifyCopies','Verify copies','Compare SHA-256 after copying')}<div id="storage-settings" role="status">Loading storage settings…</div></div><div class="panel"><h3>Local network access</h3><div id="panel-controls" role="status">Loading panel controls…</div></div><div class="panel"><h3>Pairing and security</h3><p class="muted">Approved browsers can manage downloads on your phone.</p><div id="approved-browsers" role="status">Loading approved browsers…</div><p id="browser-error" class="error" role="alert"></p></div></section><footer class="actions" style="margin-top:20px">${button('Save changes','save-settings',null,'primary')}</footer>`);
-  const groups={'Download concurrency':'Downloads','Automatic retry':'Downloads','Network':'Downloads','Scheduled downloads':'Downloads','Speed limit':'Downloads','About SDM':'General','Reset settings':'General','Notifications':'General','Appearance':'General','Backup & restore':'Backup','Storage':'Storage','Local network access':'Web panel','Pairing and security':'Web panel'};
+  const scheduleFields=(s.windows||[]).map(row=>field(escapeText(row.name),escapeText(row.label+' · '+row.start+' – '+row.end+' · '+(row.enabled?'On':'Off')),`<button data-action="window-edit" data-id="${escapeText(row.id)}">Edit</button>`)).join('')+button('New schedule','window-edit','clock')+' '+escapeText(state.snapshot.zone);
+  $('#app').innerHTML=shell('Settings',`<div id="settings-results"></div><nav class="tabs settings-tabs" aria-label="Settings sections">${["General","Downloads","Storage","Web panel","Backup"].map(label=>`<button data-settings-tab="${label}" class="${(state.settingsTab||"Downloads")===label?"active":""}">${label}</button>`).join('')}</nav><section class="settings-grid"><div class="panel"><h3>Download concurrency</h3>${field('Connections per download','Maximum parallel streams',select('connections',[8,16,24,32]))}${field('Simultaneous downloads','Maximum active downloads',numberSetting('simultaneous',s.simultaneous,1,10,'Simultaneous downloads'))}${toggle('autoResume','Auto resume','Resume interrupted downloads when SDM starts')}</div><div class="panel"><h3>Automatic retry</h3>${field('Retry count','Only temporary failures are retried',numberSetting('retryCount',s.retryCount,0,10,'Retry count'))}${field('Retry delay','Maximum 3 minutes',`<select data-setting="retryDelaySeconds">${[1,2,3,4,5,6,7,8,9,...Array.from({length:18},(_,i)=>(i+1)*10)].map(v=>`<option value="${v}" ${v===s.retryDelaySeconds?'selected':''}>${v}s</option>`).join('')}</select>`)}</div><div class="panel"><h3>Site profiles</h3>${button('Manage profiles','profiles','settings')}</div><div class="panel"><h3>Network</h3>${toggle('wifiOnly','Wi-Fi only','Pause downloads on mobile data')}${toggle('allowRoaming','Allow roaming','Use mobile data when roaming')}</div><div class="panel"><h3>Battery</h3>${toggle('chargingOnly','Only while charging','Pause when unplugged')}${toggle('pauseLow','Pause on low battery','Pause below the selected level')}${field('Battery level','Percent',numberSetting('threshold',s.threshold,1,95,'Battery level'))}${toggle('batteryResume','Resume automatically','Only downloads paused by battery rules')}</div><div class="panel"><h3>Scheduled downloads</h3>${scheduleFields}</div><div class="panel"><h3>Speed limit</h3>${toggle('unlimitedSpeed','Unlimited','No global download speed limit')}${field('Limit to','MB/s · shared by active downloads',numberSetting('speedLimitMbps',s.speedLimitMbps,1,30,'Global speed limit'))}${toggle('speedLimitWifiOnly','Apply limit on Wi-Fi only','The global limit applies only on Wi-Fi')}</div><div class="panel"><h3>Appearance</h3>${field('Theme','Phone app appearance',select('theme',['dark','light']))}${field('Language','English','<span class="muted">English</span>')}</div><div class="panel"><h3>About SDM</h3>${field('SDM version','Sibi Download Manager',`<span class="muted">${escapeText(state.snapshot.appVersion)}</span>`)}</div><div class="panel"><h3>Reset settings</h3><p class="muted" style="margin:12px 0 20px">Restore SDM defaults. Downloads and saved files are kept.</p><div class="actions">${button('Reset settings','show-reset-settings',null,'danger')}</div></div><div class="panel"><h3>Backup & restore</h3><p class="muted">Download list and app settings</p><div class="actions backup-actions">${button('Export backup','show-backup-export','download')}${button('Restore backup','show-backup-restore','folder')}</div></div><div class="panel"><h3>Storage</h3>${toggle('verifyCopies','Verify copies','Compare SHA-256 after copying')}<div id="storage-settings" role="status">Loading storage settings…</div></div><div class="panel"><h3>Local network access</h3><div id="panel-controls" role="status">Loading panel controls…</div></div><div class="panel"><h3>Pairing and security</h3><p class="muted">Approved browsers can manage downloads on your phone.</p><div id="approved-browsers" role="status">Loading approved browsers…</div><p id="browser-error" class="error" role="alert"></p></div></section><footer class="actions" style="margin-top:20px">${button('Save changes','save-settings',null,'primary')}</footer>`);
+  const groups={'Download concurrency':'Downloads','Automatic retry':'Downloads','Network':'Downloads','Site profiles':'Downloads','Scheduled downloads':'Downloads','Speed limit':'Downloads','About SDM':'General','Reset settings':'General','Battery':'Downloads','Appearance':'General','Backup & restore':'Backup','Storage':'Storage','Local network access':'Web panel','Pairing and security':'Web panel'};
   document.querySelectorAll('.settings-grid>.panel').forEach(panel=>panel.dataset.settingsSection=groups[panel.querySelector('h3').textContent]);
+  const query=$('#settings-query');
+  query.oninput=()=>settingsSearch(query).catch(e=>toast(e.message));
   selectSettingsTab(state.settingsTab||'Downloads');
 }
 function selectSettingsTab(name) {
@@ -800,7 +820,7 @@ function updateConnectionUI() {
   if(state.offline&&!banner){banner=document.createElement('div');banner.className='banner connection-banner';banner.setAttribute('role','status');workspace.querySelector('.topbar').after(banner);}
   if(banner){if(state.offline)banner.innerHTML=`${icon('lock')}<span>Connection lost. Downloads continue on your phone.<br><small>Last sync: ${new Date(state.snapshot?.time||Date.now()).toLocaleTimeString()}</small></span>${button('Retry','refresh')}`;else banner.remove();}
   const status=$('.device-status p');if(status){status.className=state.offline?'danger':'green';status.innerHTML=`<span class="dot ${state.offline?'offline':''}"></span>${state.offline?'Disconnected':'Connected'}`;}
-  document.querySelectorAll('[data-live-speed]').forEach(value=>{const id=value.dataset.liveSpeedRow,row=id?state.snapshot?.downloads.find(row=>row.id===id):null;const current=id?(row?.[value.dataset.liveSpeedField]||0):state.snapshot?.stats?.speed;value.textContent=state.offline?'—':speed(current);});
+  document.querySelectorAll('[data-live-speed]').forEach(value=>{const id=value.dataset.liveSpeedRow,row=id?state.snapshot?.downloads.find(row=>row.id===id):null;const current=id?(row?.[value.dataset.liveSpeedField]||0):state.snapshot?.stats?.speed;value.textContent=state.offline?'—':(value.dataset.liveSpeedField==='speed'?row?.copySpeed:null)??speed(current);});
   document.querySelectorAll('[data-copy-speed]').forEach(value=>{value.textContent=state.offline?'—':state.snapshot?.downloads.find(row=>row.id===state.detail)?.copySpeed??'—';});
   document.querySelectorAll('[data-live-eta]').forEach(value=>{const row=state.snapshot?.downloads.find(row=>row.id===value.dataset.liveEta);value.textContent=row?remainingTime(row):'—';});
   document.querySelectorAll('.mobile-device-status').forEach(value=>{value.className='mobile-device-status '+(state.offline?'danger':'green');value.textContent=state.offline?'Disconnected':'Connected';});
@@ -909,8 +929,13 @@ async function command(action,ids,confirmed=false) {
 }
 
 function showModal(title,content,footer='',dismissLabel='Cancel') {closeFileMenu();$('#modal').classList.remove('preview-dialog','rename-folder-dialog','phone-folder-dialog','settings-reset-dialog','folder-move-dialog','schedule-dialog','link-refresh-dialog','checksum-dialog');$('#modal').innerHTML=`<header><h2>${title==='Schedule download'?icon('clock'):title==='Individual speed limit'?icon('speed'):title==='Refresh download link'?icon('link'):''}${title}</h2><button class="plain" data-action="close-modal" aria-label="Close dialog">${icon('close')}</button></header><div class="dialog-body">${content}</div><footer>${button(dismissLabel,'close-modal')}${footer}</footer>`;$('#modal').showModal();}
-function groupInput(value='') {
-  return `<label for="group-name">Group name</label><input id="group-name" list="group-options" value="${escapeText(value)}" placeholder="Optional"><datalist id="group-options">${(state.snapshot?.groupPaths||[]).map(path=>`<option value="${escapeText(path)}"></option>`).join('')}</datalist>`;
+function groupOptions(groups,selected=''){
+  return '<option value="">No group</option>'+groups.map(g=>`<option value="${escapeText(g.path)}" data-id="${escapeText(g.id)}" ${selected===g.path?'selected':''}>${' '.repeat(g.depth-1)}${escapeText(g.path)}</option>`).join('');
+}
+function groupInput(value=''){
+  return `<label for="group-tree">Group</label><div class="group-picker"><select id="group-tree">${groupOptions(state.snapshot?.groups||[],value)}</select>
+    ${button('New group','picker-new',null,'plain')}</div><input id="group-name" type="hidden" value="${escapeText(value)}">
+    <div id="picker-create" hidden><label>Parent<select id="picker-parent"></select></label><input id="picker-name" placeholder="Group name">${button('Create','picker-create')}</div>`;
 }
 function showGroups(id) {
   const groups=state.snapshot?.groups||[], g=groups.find(row=>row.id===id);
@@ -922,13 +947,198 @@ function showGroups(id) {
     (g.targets.length?`<label>Move under<select id="group-parent">${g.targets.map(t=>`<option value="${escapeText(t.id)}">${escapeText(t.path)}</option>`).join('')}</select></label>`+cmd('Move group','reparent'):'')+
     `<p>${escapeText(g.effectiveFolder)} · ${escapeText(g.effectiveSchedule)} · ${escapeText(g.effectiveSpeed)}</p>`+settings+
     `<label><input id="group-mirror" type="checkbox" ${g.mirror?'checked':''}>Create group folders</label>`:'';
-  const content=g?groupInput(g.name)+cmd('Rename','rename')+structure+`<label>Save to<select id="group-folder"><option value="keep">${escapeText(g.folderLabel||'Default')}</option><option value="default">Default</option>${(state.snapshot.groupFolders||[]).map(f=>`<option value="${escapeText(f.id)}">${escapeText(f.name)}</option>`).join('')}</select></label><label>Shared speed limit · MB/s<input id="group-speed" value="${escapeText(g.speedDraft)}" placeholder="Unlimited"></label><label><input type="checkbox" id="group-move">Move completed files</label>`+cmd('Save settings','settings')+cmd('Schedule','schedule')+`<h3>Group queue</h3><label>Simultaneous downloads<input type="number" id="group-parallel" min="1" max="10" value="${g.parallel}"></label><label><input id="group-sequential" type="checkbox" ${g.sequential?'checked':''}>Sequential downloads</label><label>Priority<select id="group-priority">${['Low','Normal','High'].map((name,i)=>`<option value="${i+1}" ${g.priority===i+1?'selected':''}>${name}</option>`).join('')}</select></label>`+cmd('Save queue','queue')+g.actions.map(a=>cmd(a.label+' · '+a.count,'action','data-operation="'+escapeText(a.operation)+'"')).join('')+g.members.map((member,index)=>{
+  const content=g?`<label>Group name<input id="group-name" value="${escapeText(g.name)}"></label>`+cmd('Rename','rename')+structure+`<label>Save to<select id="group-folder"><option value="keep">${escapeText(g.folderLabel||'Default')}</option><option value="default">Default</option>${(state.snapshot.groupFolders||[]).map(f=>`<option value="${escapeText(f.id)}">${escapeText(f.name)}</option>`).join('')}</select></label><label>Shared speed limit · MB/s<input id="group-speed" value="${escapeText(g.speedDraft)}" placeholder="Unlimited"></label><label><input type="checkbox" id="group-move">Move completed files</label>`+cmd('Save settings','settings')+cmd('Schedule','schedule')+`<h3>Group queue</h3><label>Simultaneous downloads<input type="number" id="group-parallel" min="1" max="10" value="${g.parallel}"></label><label><input id="group-sequential" type="checkbox" ${g.sequential?'checked':''}>Sequential downloads</label><label>Priority<select id="group-priority">${['Low','Normal','High'].map((name,i)=>`<option value="${i+1}" ${g.priority===i+1?'selected':''}>${name}</option>`).join('')}</select></label>`+cmd('Save queue','queue')+g.actions.map(a=>cmd(a.label+' · '+a.count,'action','data-operation="'+escapeText(a.operation)+'"')).join('')+g.members.map((member,index)=>{
     const attrs=`data-member="${escapeText(member)}"`;
     return `<p>${index+1}. ${escapeText(state.snapshot.downloads.find(row=>row.id===member)?.name||'')}</p>${cmd('↑','move',attrs+' data-direction="-1"')}${cmd('↓','move',attrs+' data-direction="1"')}${cmd('Remove','remove',attrs)}`;
-  }).join(''):groupInput()+'<p data-group-drop="">Top level</p>'+groups.map(row=>`<p draggable="true" data-group-drop="${escapeText(row.id)}" style="padding-inline-start:${(row.depth-1)*16}px"><button data-action="groups" data-group="${escapeText(row.id)}">${escapeText(row.name)}</button></p>`).join('');
+  }).join(''):'<label>Group name<input id="group-name"></label><p data-group-drop="">Top level</p>'+groups.map(row=>`<p draggable="true" data-group-drop="${escapeText(row.id)}" style="padding-inline-start:${(row.depth-1)*16}px"><button data-action="groups" data-group="${escapeText(row.id)}">${escapeText(row.name)}</button></p>`).join('');
   showModal('Download groups',content,g?cmd('Delete group · Keep files','delete'):cmd(state.selected.size?'Add to group':'Create group','assign'));
 }
+
+function savePanelFile(name,text,type='text/plain'){
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([text],{type}));link.download=name;
+  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+}
+async function profileList(){
+  showModal('Site profiles',`<input class="input" type="search" id="domain-query" placeholder="Search domains">
+    <div id="domains"></div><h3>Test profile</h3><input id="domain-url" placeholder="https://example.com/file.zip">
+    ${button('Test','profile-test')}<p id="domain-result"></p>
+    <h3>Import profiles</h3><input type="file" id="domain-file" accept=".json">
+    <p class="muted">JSON excludes folders and request headers.</p>
+    ${button('Import','profile-import')}${button('Export','profile-export')}`,button('New profile','profile-new',null,'primary'),'Close');
+  const input=$('#domain-query'),area=$('#domains');
+  async function search(){
+    const query=input.value;
+    const result=await api('profiles/list',{query});
+    if(!area.isConnected||input.value!==query)return;
+    area.list=result;
+    area.innerHTML=result.rows.map((r,i)=>`<button class="form-row" data-action="profile-edit" data-index="${i}">${escapeText(r.domain)} ${icon('edit')}</button>`).join('')||'<p>No profiles</p>';
+  }
+  input.oninput=()=>search().catch(e=>toast(e.message));await search();
+}
+async function profileEditor(index){
+  const area=$('#domains'),listing=area.list,p=listing.rows[index]||{};
+  const {rows}=await api('saved');
+  if(!area.isConnected)return;
+  const field=(key,label,type='text')=>`<label class="form-row">${label}<input type="${type}" class="input" data-profile="${key}" value="${escapeText(p[key]??'')}" autocomplete="off" placeholder="${type==='password'?'Leave unchanged':'Default'}"></label>`;
+  showModal(p.domain?'Edit profile':'New profile',`<div id="profile-form">
+    ${field('domain','Domain')}<label class="form-row">Include subdomains<input type="checkbox" id="subdomains" ${p.subdomains?'checked':''}></label>
+    ${field('connections','Connections','number')}${field('slots','Simultaneous downloads','number')}
+    ${field('speedKiB','Speed limit (KiB/s)','number')}${field('retries','Automatic retry','number')}
+    <label class="form-row">Save to<select id="profile-folder">${p.label?`<option value="keep">${escapeText(p.label)}</option>`:''}<option value="">Default</option>
+    ${rows.map(r=>`<option value="${r.id}" ${r.token?'':'disabled'}>${escapeText(r.name)}</option>`).join('')}</select></label>
+    ${field('prefix','File name prefix')}${field('agent','User-Agent','password')}${field('referer','Referer','password')}
+    <label><input id="clear-headers" type="checkbox"> Clear stored headers</label></div>`,
+    button('Back','profiles')+(p.domain?button('Delete','profile-delete',null,'danger'):'')+button('Save','profile-save',null,'primary'));
+  $('#profile-form').edit={revision:listing.revision,original:p.domain};
+}
+async function updateDestination(){
+  const target=$('#site-destination');if(!target?.isConnected)return;
+  const batch=!!$('#batch-review');
+  const links=batch?Array.from(document.querySelectorAll('.batch-row')).filter(e=>e.querySelector('[type=checkbox]').checked).map(e=>e.querySelector('.batch-link').value):($('#links')?.value||'').split(/\r?\n/);
+  const marker=target.marker={};target.textContent='';
+  if(!links.some(link=>link.trim()))return;
+  try{
+    const preview=await api('profiles/test',{links,batch,folder:state.addDestination?.id||'',group:$('#group-name')?.value||''});
+    if(target.marker===marker)target.textContent=preview.destinations.join(' · ');
+  }catch(e){if(target.marker===marker)target.textContent=e.message;}
+}
+async function pollStorage(target){
+  if(!target.isConnected||!$('#modal').open)return;
+  try{
+    const report=await api('queue/storage');
+    if(!target.isConnected)return;
+    target.innerHTML=`<p class="muted">${escapeText(report.summary)}</p>`+report.sections.map(section=>
+      `<section class="panel"><h3>${escapeText(section.title)}</h3><dl class="technical-list">${section.values.map(row=>
+        `<div><dt>${escapeText(row.label)}</dt><dd>${escapeText(row.value)}</dd></div>`).join('')}</dl>${section.warning?`<p class="danger">${escapeText(section.warning)}</p>`:''}</section>`).join('');
+  }catch(error){target.textContent=error.message;}
+  if(target.isConnected)setTimeout(()=>pollStorage(target),3500);
+}
+async function savedFolders(){
+  const area=$('#destination-folders');area.hidden=false;
+  const [saved,roots]=await Promise.all([api('saved'),api('folders')]);
+  if(!area.isConnected)return;
+  area.saved=saved.rows;
+  area.innerHTML=saved.rows.map((r,i)=>`<div class="folder-choice"><button data-action="saved-use" data-index="${i}" ${r.token?'':'disabled'}>${escapeText(r.name)}${r.token?'':' · Unavailable'}</button><button data-action="saved-remove" data-id="${r.id}">Forget</button></div>`).join('')+
+    '<p class="muted">Save a folder previously approved on the phone</p>'+roots.folders.map(r=>r.kind==='selected'?`<button data-action="saved-add" data-id="${escapeText(r.id)}">+ ${escapeText(r.name)}</button>`:'').join('');
+}
+async function settingsSearch(input){
+  const sections=[...document.querySelectorAll('[data-settings-section]')];
+  const targets=sections.flatMap(panel=>[panel,...panel.querySelectorAll('.form-row')]);
+  const query=input.value,output=$('#settings-results');output.innerHTML='';
+  if(!query)return;
+  const {matches}=await api('settings/search',{query,items:targets.map(t=>t.matches('.form-row')?t.querySelector('span')?.textContent||t.textContent:t.querySelector('h3').textContent)});
+  if(input.value!==query||!input.isConnected)return;
+  output.targets=targets;
+  output.innerHTML=matches.map(i=>`<button data-action="setting-jump" data-index="${i}">${escapeText(targets[i].querySelector('strong,h3')?.textContent||targets[i].textContent)}</button>`).join('')||'<p>No results</p>';
+}
 async function act(action,control=null) {
+  if(action==='picker-new'){
+    const parent=$('#picker-parent'),tree=$('#group-tree');
+    parent.innerHTML=tree.innerHTML;parent.value=tree.value;
+    $('#picker-create').hidden=false;$('#picker-name').focus();return;
+  }
+  if(action==='picker-create'){
+    const tree=$('#group-tree'),parent=$('#picker-parent');
+    const result=await api('groups',{command:'createForPicker',name:$('#picker-name').value,parent:parent.selectedOptions[0].dataset.id||''});
+    if(!tree.isConnected)return;
+    tree.innerHTML=groupOptions(result.groups,result.path);
+    $('#group-name').value=result.path;$('#picker-name').value='';$('#picker-create').hidden=true;
+    return updateDestination();
+  }
+  if(action==='setting-jump'){
+    const target=$('#settings-results').targets[control.dataset.index];
+    selectSettingsTab(target.closest('[data-settings-section]').dataset.settingsSection);
+    $('#settings-query').value='';$('#settings-results').innerHTML='';
+    target.scrollIntoView({block:'center'});target.querySelector('input,button,select')?.focus({preventScroll:true});return;
+  }
+  if(action==='saved-list')return savedFolders();
+  if(action==='saved-use'){
+    const r=$('#destination-folders').saved[control.dataset.index];return selectDestination(r.token,r.name);
+  }
+  if(action==='saved-add'||action==='saved-remove'){
+    await api('saved',action==='saved-add'?{token:control.dataset.id}:{remove:control.dataset.id});
+    return savedFolders();
+  }
+  if(action==='show-space'){control.disabled=true;return pollStorage($('#add-space'));}
+  if(action==='select-generated'||action==='clear-generated'){
+    document.querySelectorAll('.batch-row input[type=checkbox]').forEach(e=>e.checked=action==='select-generated');
+    return updateDestination();
+  }
+  if(action==='all-download'||action==='all-pause'){
+    await api('library/bulk',{action:action==='all-download'?'download':'pause'});return refresh();
+  }
+  if(action==='clear-completed')return showRemoval(state.snapshot.completedIds,true);
+  if(action==='txt-import'){
+    showModal('Import links','<input type="file" id="txt-file" accept=".txt,text/plain">',button('Preview','txt-preview',null,'primary'));return;
+  }
+  if(action==='txt-preview'){
+    const file=$('#txt-file').files[0];if(!file)return toast('Choose a TXT file');
+    const r=await api('archive/preview',file,{contentType:'text/plain'});
+    if(!control.isConnected)return;
+    showModal('Import links',`<p id="txt-review">${r.valid} valid · ${r.duplicates} duplicates · ${r.invalid} invalid</p>`,
+      button('Queue','txt-queue')+button('Start now','txt-start',null,'primary'));
+    const modal=$('#modal'),review=$('#txt-review');
+    review.draft=r.id;
+    modal.addEventListener('close',()=>{if(review.draft)api('archive/confirm',{id:review.draft,cancel:true}).catch(()=>{});},{once:true});return;
+  }
+  if(action==='txt-queue'||action==='txt-start'){
+    const review=$('#txt-review'),id=review.draft;if(!id)return;review.draft=null;
+    const r=await api('archive/confirm',{id,start:action==='txt-start'});
+    if(review.isConnected)$('#modal').close();
+    toast(r.added+' added · '+r.skipped+' skipped · '+r.failed+' failed');return refresh();
+  }
+  if(action==='txt-export'){
+    showModal('Export links',`<select id="txt-scope"><option value="all">All downloads</option><option value="selected" ${state.selected.size?'selected':''}>Selected downloads</option></select>
+      <label>File name<input id="txt-name" value="SDM-links.txt"></label><p id="txt-count"></p>`,button('Export','txt-save',null,'primary'));
+    $('#txt-scope').onchange=()=>act('txt-count').catch(e=>toast(e.message));return act('txt-count');
+  }
+  if(action==='txt-count'||action==='txt-save'){
+    const output=$('#txt-count'),scope=$('#txt-scope'),all=scope.value==='all';
+    const result=await api('archive/export',{all,ids:[...state.selected],name:$('#txt-name').value,save:action==='txt-save'});
+    if(!output.isConnected||all!==(scope.value==='all'))return;
+    if(action==='txt-count'){output.textContent=result.count+' links';return;}
+    savePanelFile(result.name,result.text);$('#modal').close();return;
+  }
+  if(action==='profiles')return profileList();
+  if(action==='profile-edit'||action==='profile-new'){if(!$('#domains').list)return;return profileEditor(control.dataset.index);}
+  if(action==='profile-test'){
+    const out=$('#domain-result'),r=await api('profiles/test',{links:[$('#domain-url').value]});
+    out.textContent=[r.domain||'No matching profile',r.connections+' connections',r.slots+' at a time',r.retries+' retries',r.speedKiB?r.speedKiB+' KiB/s':'Default speed',...r.destinations].join(' · ');return;
+  }
+  if(action==='profile-save'||action==='profile-delete'){
+    if(action==='profile-delete'&&!confirm('Delete this profile?'))return;
+    const profile={folder:$('#profile-folder').value,subdomains:$('#subdomains').checked};
+    for(const input of document.querySelectorAll('[data-profile]')){
+      if(input.type==='password'&&!input.value&&!$('#clear-headers').checked)continue;
+      profile[input.dataset.profile]=input.type==='number'&&!input.value?null:input.value;
+    }
+    await api('profiles/change',{...$('#profile-form').edit,profile,delete:action==='profile-delete'});
+    return profileList();
+  }
+  if(action==='profile-export')return savePanelFile('SDM-profiles.json',(await api('profiles/export')).text,'application/json');
+  if(action==='profile-import'){
+    const file=$('#domain-file').files[0];if(!file)return toast('Choose a JSON file');
+    const result=await api('profiles/import',file,{contentType:'application/json'});
+    toast(result.added+' profiles added');return profileList();
+  }
+  if(action==='window-edit'){
+    const settings=state.snapshot.settings;
+    const w=settings.windows.find(r=>r.id===control.dataset.id)||{id:'',name:'',days:[],enabled:true,start:'01:00',end:'07:00'};
+    showModal('Scheduled downloads',`<label>Name<input id="window-name" value="${escapeText(w.name)}"></label>
+      <label class="form-row">Enabled<input type="checkbox" id="window-enabled" ${w.enabled?'checked':''}></label>
+      <div class="actions">${settings.week.map(d=>`<label><input type="checkbox" name="repeat" value="${d.id}" ${w.days.includes(d.id)?'checked':''}>${escapeText(d.label)}</label>`).join('')}</div>
+      <label class="form-row">Resume at${timeControl('id="start"',w.start,'Resume at')}</label>
+      <label class="form-row">Pause at${timeControl('id="end"',w.end,'Pause at')}</label>`,
+      (w.id?button('Delete','window-delete',null,'danger'):'')+button('Save','window-save',null,'primary'));
+    $('#window-name').dataset.id=w.id;return;
+  }
+  if(action==='window-save'||action==='window-delete'){
+    await api('settings',{scheduleEdit:{id:$('#window-name').dataset.id,delete:action==='window-delete',
+      name:$('#window-name').value,enabled:$('#window-enabled').checked,start:$('#start').value,end:$('#end').value,
+      days:Array.from(document.querySelectorAll('[name=repeat]:checked'),e=>e.value)}});
+    $('#modal').close();await refresh();renderSettings();return;
+  }
   if(action.startsWith('batch-'))return batchAction(action,control);
   if($('#batch-fields')?.disabled && (action==='close-modal'||action.startsWith('add-')))return;
   if(action==='fold-group'){
@@ -953,15 +1163,7 @@ async function act(action,control=null) {
     if(state.offline)return toast('Reconnect to check storage');
     if($('#modal').open)$('#modal').close();
     showModal('Queue storage','<div id="queue-space">Checking storage…</div>',button('Refresh','queue-storage','folder','plain'),'Close');
-    const target=$('#queue-space');
-    try{
-      const report=await api('queue/storage');
-      if(!target.isConnected)return;
-      target.innerHTML=`<p class="muted">${escapeText(report.summary)}</p>`+report.sections.map(section=>
-        `<section class="panel"><h3>${escapeText(section.title)}</h3><dl class="technical-list">${section.values.map(row=>
-          `<div><dt>${escapeText(row.label)}</dt><dd>${escapeText(row.value)}</dd></div>`).join('')}</dl>${section.warning?`<p class="danger">${escapeText(section.warning)}</p>`:''}</section>`).join('');
-    }catch(error){if(target.isConnected)target.textContent=error.message;}
-    return;
+    return pollStorage($('#queue-space'));
   }
   if(action==='skip-duplicates'||action==='undo-skip-duplicates')return applyDuplicatePreview(action==='undo-skip-duplicates');
   if(action==='existing-choice')return existingChoice(control);
@@ -972,7 +1174,7 @@ async function act(action,control=null) {
   if(action==='choose-destination'||action==='destination-roots')return loadDestinationFolders();
   if(action==='destination-up')return loadDestinationFolders(state.destinationListing?.parent);
   if(action==='destination-current'){const listing=state.destinationListing;if(listing?.current)selectDestination(listing.current,listing.name);return;}
-  if(action==='default-destination'){state.addDestination=null;$('#destination-name').textContent=state.snapshot.saveLocation||'Selected save folder';$('#destination-folders').hidden=true;return;}
+  if(action==='default-destination'){state.addDestination=null;updateDestination();$('#destination-name').textContent=state.snapshot.saveLocation||'Selected save folder';$('#destination-folders').hidden=true;return;}
   if(action.startsWith('add-')){await cancelTorrentDraft();return showAdd(action.slice(4));}
   if(action==='move-selected-files')return showFileMove(selectedFiles());
   if(action==='panel-change-port'||action==='panel-stop'){const panel=state.panelStatus;if(!panel)return;const port=Number($('#panel-port').value);if(action==='panel-change-port'&&(!Number.isInteger(port)||port<1024||port>65535)){return $('#panel-error').textContent='Choose a whole port number from 1024 to 65535';}state.panelChange={action:action==='panel-stop'?'stop':'port',port,expectedPort:panel.port};showModal(action==='panel-stop'?'Stop web panel?':'Change web panel port?',`<p>${action==='panel-stop'?'This browser will disconnect. Start the panel again from SDM on your phone.':`The panel will move to port ${port}. Open the new address after the change.`}</p><p class="muted">Downloads continue on your phone.</p><p id="panel-change-error" class="error" role="alert"></p>`,button('Confirm','panel-confirm',null,action==='panel-stop'?'danger':'primary'));return;}
@@ -1032,7 +1234,7 @@ async function act(action,control=null) {
   if(action==='choose-torrent'){if(!state.torrent)$('#torrent-upload').click();return;}
   if(action==='resolve-torrent')return resolveTorrent();
   if(action==='cancel-torrent'){await cancelTorrentDraft();return showAdd(state.addMode);}
-  if(action==='submit-torrent'){const draft=state.torrent;if(!draft?.selected?.size)return;const control=$('[data-action="submit-torrent"]');control.disabled=true;try{const result=await api('torrent/submit',{id:draft.id,selected:[...draft.selected],seed:$('#torrent-seed').checked,folder:state.addDestination?.id||'',startNow:document.querySelector('[name="add-start"]:checked').value==='now'});state.torrent=null;$('#modal').close();toast(`Added ${result.name} on your phone`);await refresh();}catch(error){$('#torrent-error').textContent=error.message;control.disabled=false;}return;}
+  if(action==='submit-torrent'){const draft=state.torrent;if(!draft?.selected)return;const control=$('[data-action="submit-torrent"]');control.disabled=true;try{const result=await api('torrent/submit',{id:draft.id,selected:[...draft.selected],seed:$('#torrent-seed').checked,folder:state.addDestination?.id||'',startNow:document.querySelector('[name="add-start"]:checked').value==='now'});state.torrent=null;$('#modal').close();toast(`Added ${result.name} on your phone`);await refresh();}catch(error){$('#torrent-error').textContent=error.message;control.disabled=false;}return;}
   if(action==='confirm-cancel'){const ids=state.pendingCancel;state.pendingCancel=null;$('#modal').close();return command('cancel',ids||[],true);}
   if(action==='request-access') {
     if(state.approval||state.requestingAccess)return;
@@ -1073,7 +1275,7 @@ async function act(action,control=null) {
   if(action==='confirm-remove'){
     if(state.removing||!state.pendingRemoval)return;state.removing=true;const ids=[...state.pendingRemoval];
     $('#modal').querySelectorAll('button,input').forEach(control=>control.disabled=true);
-    try{const result=await api('downloads/remove',{ids,deleteFiles:$('#remove-keep-files')?!$('#remove-keep-files').checked:false,confirmed:true});const failed=result.results.filter(row=>!row.removed);result.results.filter(row=>row.removed).forEach(row=>state.selected.delete(row.id));if(failed.length){$('#remove-error').textContent=failed.map(row=>row.error).join(' ');}else{state.pendingRemoval=null;$('#modal').close();toast('Downloads removed on your phone');}await refresh();}
+    try{const result=await api('downloads/remove',{ids,completedOnly:state.completedOnly,deleteFiles:$('#remove-keep-files')?!$('#remove-keep-files').checked:false,confirmed:true});const failed=result.results.filter(row=>!row.removed);result.results.filter(row=>row.removed).forEach(row=>state.selected.delete(row.id));if(failed.length){$('#remove-error').textContent=failed.map(row=>row.error).join(' ');}else{state.pendingRemoval=null;$('#modal').close();toast('Downloads removed on your phone');}await refresh();}
     catch(error){if($('#remove-error'))$('#remove-error').textContent=error.message;}finally{state.removing=false;$('#modal').querySelectorAll('button,input').forEach(control=>control.disabled=false);}return;
   }
   if(action==='clear-download-selection'){state.selected.clear();return requestView();}
@@ -1200,7 +1402,7 @@ async function act(action,control=null) {
     const input=$('#links'),output=$('#submit-results'),control=$('[data-action="submit-links"]');
     if(state.httpSubmitting)return;
     const links=input.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
-    if(!links.length)throw new Error('Enter at least one link');
+
     const body={links,folder:state.addDestination?.id||'',startNow:document.querySelector('[name="add-start"]:checked').value==='now'};
     if(state.reviewScheduled){
       clearTimeout(state.linkReviewTimer);
@@ -1210,9 +1412,6 @@ async function act(action,control=null) {
     }
     const draft=state.linkDraft;
     if(draft?.text===input.value) {
-      if(draft.rows.some((row,i)=>row.choices?.length&&!draft.copies[i])) {
-        output.textContent='Choose Skip or Separate copy before adding';return;
-      }
       body.copies=draft.copies;
     }
     Object.assign(body,readSubmissionOptions());
@@ -1444,3 +1643,11 @@ setInterval(()=>{if(authorized()&&state.page==='settings'&&state.settingsTab==='
 setInterval(pollFolderAccess,1000);
 
 document.addEventListener('toggle',event=>{const id=event.target.dataset?.httpTechnical;if(id&&event.target.isConnected){state.httpTechnicalOpen??={};state.httpTechnicalOpen[id]=event.target.open;}},true);
+
+document.addEventListener('input',event=>{
+  const input=event.target;
+  if(input.id==='group-tree')$('#group-name').value=input.value;
+  if(input.id==='group-name'||input.id==='group-tree'||input.closest('.batch-row')){
+    clearTimeout(state.destinationTimer);state.destinationTimer=setTimeout(updateDestination,250);
+  }
+});

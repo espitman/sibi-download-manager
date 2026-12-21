@@ -36,4 +36,31 @@ class WebSettingsPatchTest {
         val result = WebSettingsPatch.apply(SdmSettings(), JSONObject().put("dailyBulkScheduleEnabled", true).put("dailyResumeMinute", 1380).put("dailyPauseMinute", 60))
         assertEquals(SdmSettings(dailyBulkScheduleEnabled = true, dailyResumeMinute = 1380, dailyPauseMinute = 60), result)
     }
+
+    @Test fun batteryAndRoamingPreservePhoneOnlySettings() {
+        val initial = SdmSettings(downloadComplete = false, speedAlerts = true)
+        val change = JSONObject().put("threshold", 88).put("pauseLow", true).put("chargingOnly", true)
+            .put("batteryResume", false).put("allowRoaming", true)
+        assertEquals(initial.copy(allowRoaming = true, battery = initial.battery.copy(threshold = 88,
+            pauseLow = true, chargingOnly = true, resume = false)), WebSettingsPatch.apply(initial, change))
+        for (field in listOf("speedAlerts", "downloadComplete")) assertThrows(IllegalArgumentException::class.java) {
+            WebSettingsPatch.apply(initial, JSONObject().put(field, true))
+        }
+        assertThrows(IllegalArgumentException::class.java) { WebSettingsPatch.apply(initial, change.put("threshold", 96)) }
+    }
+
+    @Test fun overnightScheduleRoundTripsAndRejectsBadTimes() {
+        val edit = JSONObject().put("name","Weekend").put("enabled",true).put("start","22:00")
+            .put("end","01:00").put("days",org.json.JSONArray().put("SATURDAY"))
+        val patch = JSONObject().put("scheduleEdit",edit)
+        val result = WebSettingsPatch.apply(SdmSettings(), patch)
+        val window = result.schedules.single()
+        assertTrue(window.overnight)
+        assertTrue(window.includes(java.time.DayOfWeek.SATURDAY))
+        edit.put("id",window.id).put("name","Overnight")
+        assertEquals("Overnight",WebSettingsPatch.apply(result,patch).schedules.single().name)
+        assertThrows(IllegalArgumentException::class.java) { WebSettingsPatch.apply(result, patch.put("scheduleEdit",edit.put("end","25:00"))) }
+        edit.put("delete",true)
+        assertTrue(WebSettingsPatch.apply(result,patch).schedules.isEmpty())
+    }
 }

@@ -36,6 +36,7 @@ internal fun queueSpaceReport(snapshot: QueueSpaceSnapshot): QueueSpaceReport {
             else -> null
         }
         SpaceSection(title, buildList {
+            if (volume.volume in snapshot.capacities) add("Capacity" to bytes(snapshot.capacities[volume.volume]))
             add("Free now" to bytes(volume.free))
             add("Additional space needed" to bytes(volume.additionalPeak))
             add("Peak temporary files" to bytes(volume.temporaryPeak))

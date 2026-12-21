@@ -14,6 +14,8 @@
 
 ## Web panel is a presentation layer for the Android app
 
+- Every new or changed user-facing Android feature must ship with a corresponding web panel UI in the same task. The only exclusions are the in-app browser, Android permission management, and phone notification settings. Keep those three out of the web panel. For mixed features, expose the remaining functionality.
+- Before marking a feature complete, verify that its controls are reachable on the web, that actions invoke the same Android implementation, and that both interfaces reflect the resulting phone state and errors. An API route alone does not count as a web UI. Report any gaps explicitly.
 - The phone app is the sole authority for product behavior, data and operations. The web panel may only display app-provided state, collect input and forward explicit user actions to the phone.
 - Never add web-only features, independent work, background processing of downloads, or separate business rules in JavaScript or web API handlers. Implement each capability in the Android app first. Both interfaces must use the same app logic.
 - Keep validation, duplicate detection, eligibility, queue order, status, counts, scheduling, retries, storage decisions and transfer execution in shared Android code. API handlers only authenticate, decode requests, invoke that code and serialize its results.

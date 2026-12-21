@@ -701,3 +701,18 @@ h1,h2,h3,.logo,.stat strong,.ring strong,.torrent-total>strong,.details-metrics 
 #batch-fields .batch-row{margin-top:12px;padding:14px}
 #batch-fields input[type=checkbox]{margin-inline-end:10px}
 #modal [data-action^="batch-"][hidden],#batch-fields [hidden]{display:none}
+
+@media(min-width:1050px){.stats{grid-template-columns:repeat(5,minmax(0,1fr))}}
+#group-tree,#domain-query,#profile-form input:not([type=checkbox]){max-width:100%;margin-bottom:10px}
+#settings-results,#domains{display:grid;gap:6px;margin-block:8px}
+#profile-form input:not([type=checkbox]){width:50%}
+#site-destination{overflow-wrap:anywhere;max-height:120px;overflow:auto}
+
+.group-picker,#picker-create:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.group-picker select,#picker-create label{flex:1;min-width:0}
+#picker-create select{width:100%}
+@media(max-width:760px){
+  .downloads-page>.stats{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px}
+  .downloads-page>.stats .stat{flex:0 0 auto;min-width:132px;padding:12px}
+  .group-picker select{flex-basis:100%}
+}

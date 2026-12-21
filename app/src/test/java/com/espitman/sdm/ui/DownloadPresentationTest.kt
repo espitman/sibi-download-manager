@@ -59,4 +59,16 @@ class DownloadPresentationTest {
         assertEquals(30.0, torrentFilePercent(DownloadState.DOWNLOADING, true, 100, 30))
         assertEquals(100.0, torrentFilePercent(DownloadState.DOWNLOADING, true, 100, 120))
     }
+
+    @Test fun publicationPhasesAndBatteryPausesMatchThePhone() {
+        val active = record(DownloadState.DOWNLOADING).copy(downloadedBytes = 100)
+        for (phase in PublicationPhase.entries) {
+            val item = active.copy(publication = Publication(phase, 100, false, null, "content://fixture/a", "a"))
+            val view = downloadPresentation(item, 2000, 0, retry, 42, false)
+            assertEquals(publicationLabel(item, 42), view.status)
+            if (phase == PublicationPhase.COPYING) assertEquals("Copying · 42%", view.status)
+        }
+        val paused = record(DownloadState.PAUSED).copy(pauseCause = DownloadPauseCause.BATTERY)
+        assertEquals("Paused · Battery", downloadPresentation(paused, 2000, 0, retry, null, false).status)
+    }
 }
