@@ -10,6 +10,15 @@ class WebRouter(
     private val asset: (String) -> Pair<String, ByteArray>?,
     private val commands: (LanHttpServer.Request, WebAccess.Browser) -> LanHttpServer.Response,
 ) {
+    private val pairingPaths = setOf("/api/pair", "/api/request", "/api/approval",
+        "/api/companion/request", "/api/companion/approval")
+
+    private fun authenticate(request: LanHttpServer.Request): WebAccess.Browser {
+        val scoped = request.method == "POST" && request.path in setOf("/api/companion/send", "/api/companion/disconnect")
+        if (scoped && request.headers["authorization"] == null) throw AccessDenied()
+        return access.authorize(credential(request), scoped)
+    }
+
     fun handle(request: LanHttpServer.Request): LanHttpServer.Response = try {
         route(request)
     } catch (_: AccessDenied) { json(401, JSONObject().put("error", "Access required")) }
@@ -21,10 +30,10 @@ class WebRouter(
     /** Authenticate and apply route limits before transport allocates or reads the body. */
     fun preflight(request: LanHttpServer.Request): LanHttpServer.Response? {
         val path = request.path
-        val public = request.method == "GET" && path == "/api/info" ||
-            request.method == "POST" && path in setOf("/api/pair", "/api/request", "/api/approval")
+        val public = request.method == "GET" && path in setOf("/api/info", "/api/companion/info") ||
+            request.method == "POST" && path in pairingPaths
         if (path.startsWith("/api/") && !public) {
-            try { access.authorize(credential(request)) }
+            try { authenticate(request) }
             catch (_: AccessDenied) { return json(401, JSONObject().put("error", "Access required")) }
         }
         if (!path.startsWith("/api/") && request.method !in setOf("GET", "HEAD"))
@@ -58,29 +67,50 @@ class WebRouter(
             val resource = asset(allowed) ?: return json(404, JSONObject().put("error", "Not found"))
             return LanHttpServer.Response(contentType = resource.first, body = resource.second)
         }
+        if (request.method == "GET" && path == "/api/companion/info") {
+            val origin = request.headers["origin"]
+            val headers = if (origin != null && isExtensionOrigin(origin))
+                mapOf("Access-Control-Allow-Origin" to origin, "Vary" to "Origin") else emptyMap()
+            return json(value = JSONObject().put("service", "SDM Companion").put("device", deviceName()))
+                .copy(headers = headers)
+        }
         if (request.method == "GET" && path == "/api/info") {
             return json(200, JSONObject().put("version", 1).put("device", deviceName()).put("authenticated", runCatching {
                 access.authorize(credential(request))
             }.isSuccess))
         }
-        if (request.method == "POST" && path in setOf("/api/pair", "/api/request", "/api/approval")) {
+        if (request.method == "POST" && path in pairingPaths) {
             val body = body(request)
+            val companion = path.startsWith("/api/companion/")
             return when (path) {
                 "/api/pair" -> grant(access.pair(body.getString("code"), body.getString("browser"), request.peer))
-                "/api/request" -> {
-                    val (pending, ticket) = access.request(body.getString("browser"), request.peer)
+                "/api/request", "/api/companion/request" -> {
+                    val (pending, ticket) = access.request(if (companion) "SDM Companion" else body.getString("browser"), request.peer, companion)
                     json(202, JSONObject().put("id", pending.id).put("ticket", ticket).put("expiresAt", pending.expiresAt))
                 }
                 else -> {
-                    val session = access.collect(body.getString("id"), body.getString("ticket"))
-                    if (session == null) json(202, JSONObject().put("pending", true)) else grant(session)
+                    val session = access.collect(body.getString("id"), body.getString("ticket"), companion)
+                    if (session == null) json(202, JSONObject().put("pending", true)) else if (companion) json(200, JSONObject().put("session", session)) else grant(session)
                 }
             }
         }
-        val browser = access.authorize(credential(request))
+        val browser = authenticate(request)
+        if (browser.linksOnly) {
+            if (path == "/api/companion/disconnect") {
+                access.revoke(browser.id)
+                return json(200, JSONObject().put("ok", true))
+            }
+            return commands(request, browser)
+        }
+        if (request.method == "GET" && path in setOf("/api/extension/chromium.zip", "/api/extension/firefox.zip")) {
+            val file = path.substringAfterLast('/')
+            val resource = asset("companion/$file") ?: return json(404, JSONObject().put("error", "Package unavailable"))
+            return LanHttpServer.Response(contentType = "application/zip", body = resource.second,
+                headers = mapOf("Content-Disposition" to "attachment; filename=sdm-$file", "Cache-Control" to "no-store"))
+        }
         if (request.method == "GET" && path == "/api/browsers") {
             return json(200, JSONObject().put("current", browser.id).put("browsers", JSONArray(access.browsers.value.map {
-                JSONObject().put("id", it.id).put("browser", it.browser).put("address", it.address).put("approvedAt", it.approvedAt)
+                JSONObject().put("id", it.id).put("browser", it.browser).put("address", it.address).put("approvedAt", it.approvedAt).put("linksOnly", it.linksOnly)
             })))
         }
         if (request.method == "POST" && path == "/api/revoke") {
@@ -105,6 +135,9 @@ class WebRouter(
         return matches.singleOrNull()?.substringAfter('=')
     }
     companion object {
+        private val extensionOrigin = Regex("chrome-extension://[a-p]{32}|moz-extension://[0-9a-fA-F-]{36}")
+        internal fun isExtensionOrigin(origin: String?) = origin != null && extensionOrigin.matches(origin)
+
         fun body(request: LanHttpServer.Request): JSONObject {
             require(request.headers["content-type"]?.substringBefore(';')?.trim() == "application/json") { "JSON content type required" }
             require(request.body.size <= (if (request.path.startsWith("/api/batch/")) 4 * 1024 * 1024 else 256 * 1024)) { "JSON body too large" }

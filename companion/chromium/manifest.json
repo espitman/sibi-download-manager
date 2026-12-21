@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "SDM Companion",
+  "version": "1.1.0",
+  "description": "Send a link to SDM on your phone over your local network.",
+  "permissions": [
+    "contextMenus",
+    "storage",
+    "activeTab"
+  ],
+  "optional_host_permissions": [
+    "http://*/*"
+  ],
+  "action": {
+    "default_title": "SDM Companion",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png",
+      "64": "icon64.png",
+      "128": "icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "64": "icon64.png",
+    "128": "icon128.png"
+  }
+}

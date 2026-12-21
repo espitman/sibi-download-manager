@@ -100,7 +100,12 @@ class LanHttpServer(
         val authority = "${address.hostAddress}:$port"
         if (headers["host"] != authority) throw HttpError(403, "Host not allowed")
         val origin = headers["origin"]
-        if (origin != null && origin != "http://$authority") throw HttpError(403, "Origin not allowed")
+        val extensionRequest = (call.request.httpMethod.value == "POST" &&
+            call.request.uri in setOf("/api/companion/request", "/api/companion/approval",
+                "/api/companion/send", "/api/companion/disconnect") ||
+            call.request.httpMethod.value == "GET" && call.request.uri == "/api/companion/info") &&
+            WebRouter.isExtensionOrigin(origin)
+        if (!extensionRequest && origin != null && origin != "http://$authority") throw HttpError(403, "Origin not allowed")
         val method = call.request.httpMethod.value
         if (method !in setOf("GET", "HEAD", "POST", "PUT", "DELETE")) throw HttpError(405, "Method not supported")
         val target = call.request.uri

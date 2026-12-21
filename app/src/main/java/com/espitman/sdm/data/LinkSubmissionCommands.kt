@@ -10,6 +10,13 @@ import org.json.JSONObject
 internal class LinkSubmissionCommands(private val context: Context) {
     private val repository = AppRepositories.downloads(context)
 
+    suspend fun sendLink(url: String): JSONObject {
+        val request = JSONObject().put("links", JSONArray().put(url)).put("startMode", "now")
+        val row = add(request, null, null, null).getJSONArray("results").getJSONObject(0)
+        require(row.optBoolean("accepted")) { row.optString("error", "Review this link in SDM") }
+        return JSONObject().put("id", row.getString("id"))
+    }
+
     fun lines(body: JSONObject): List<String> {
         val array = body.getJSONArray("links")
         require(array.length() in 1..100) { "Add between 1 and 100 links" }

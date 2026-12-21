@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>SDM Companion</title><link rel="stylesheet" href="popup.css"></head>
+<body>
+<header><img src="icon48.png" width="40" height="40" alt=""><h1>SDM Companion</h1></header>
+<form id="pair">
+<div id="discovery" role="status">Searching for SDM…</div>
+<div id="manual" hidden>
+<label for="address">Phone LAN address</label>
+<input id="address" placeholder="http://192.168.1.12:8080" required autocomplete="off" spellcheck="false">
+</div>
+<p id="hint">Keep the web panel enabled on your phone.</p>
+<button id="connect" disabled>Connect to phone</button>
+<button type="button" class="link" id="toggle">Enter address manually</button>
+</form>
+<section id="paired" hidden>
+<strong id="phone"></strong>
+<p>Right-click a link and choose <b>Download with SDM</b>. Only that link is sent. Access lasts up to 24 hours.</p>
+<button id="disconnect" class="outline">Disconnect</button>
+</section>
+<p role="status" id="status"></p>
+<script src="popup.js"></script></body></html>

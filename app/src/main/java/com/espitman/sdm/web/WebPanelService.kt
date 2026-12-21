@@ -106,7 +106,10 @@ class WebPanelService : Service() {
                         name.endsWith(".svg") -> "image/svg+xml"
                         else -> "font/ttf"
                     }
-                    type to assets.open(name).use { it.readBytes() }
+                    val bytes = assets.open(name).use { it.readBytes() }
+                    if (name.startsWith("companion/")) {
+                        "application/zip" to com.espitman.sdm.data.CompanionPackage.forListener(bytes, address as Inet4Address, port)
+                    } else type to bytes
                 }.getOrNull()
             }, bridge::handle)
             val transport = LanHttpServer(address, port, router::handle).guardRequestsWith(router::preflight)

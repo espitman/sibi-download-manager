@@ -9,8 +9,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Application-owned access state. Secrets never appear in browser listings or snapshots. */
 class WebAccess(private val now: () -> Long = System::currentTimeMillis) {
-    data class Request(val id: String, val browser: String, val address: String, val expiresAt: Long)
-    data class Browser(val id: String, val browser: String, val address: String, val approvedAt: Long)
+    data class Request(val id: String, val browser: String, val address: String, val expiresAt: Long, val linksOnly: Boolean = false)
+    data class Browser(val id: String, val browser: String, val address: String, val approvedAt: Long, val linksOnly: Boolean = false)
     data class Code(val value: String, val expiresAt: Long)
     private data class Session(val browser: Browser, val secret: String)
     private data class Pending(val request: Request, val ticket: String, var session: Session? = null)
@@ -33,19 +33,19 @@ class WebAccess(private val now: () -> Long = System::currentTimeMillis) {
         store = persistence
         publish()
     }
-    private fun persist(values: Collection<Session>) { store?.save(values.map { StoredWebBrowser(it.browser, it.secret) }) }
+    private fun persist(values: Collection<Session>) { store?.save(values.filterNot { it.browser.linksOnly }.map { StoredWebBrowser(it.browser, it.secret) }) }
     @Synchronized fun cancelPairing() { pending.clear(); attempts.clear(); pairingCode = null; publish() }
 
     @Synchronized fun regenerateCode(): Code {
         return Code(random.nextInt(1_000_000).toString().padStart(6, '0'), now() + 120_000).also { pairingCode = it }
     }
     @Synchronized fun code(): Code? = pairingCode?.takeIf { it.expiresAt > now() }
-    @Synchronized fun request(browser: String, address: String): Pair<Request, String> {
+    @Synchronized fun request(browser: String, address: String, linksOnly: Boolean = false): Pair<Request, String> {
         clean()
         throttle(address)
         require(browser.length in 1..80 && browser.none { it.code < 32 }) { "Invalid browser name" }
         check(pending.size < 16) { "Too many pending requests" }
-        val request = Request(secret(), browser, address, now() + 120_000)
+        val request = Request(secret(), if (linksOnly) "SDM Companion" else browser, address, now() + 120_000, linksOnly)
         val ticket = secret()
         pending[request.id] = Pending(request, ticket)
         publish()
@@ -55,16 +55,16 @@ class WebAccess(private val now: () -> Long = System::currentTimeMillis) {
         clean()
         val request = pending[id] ?: return false
         if (request.session != null) return false
-        request.session = createSession(request.request.browser, request.request.address)
+        request.session = createSession(request.request.browser, request.request.address, request.request.linksOnly)
         publish()
         return true
     }
     @Synchronized fun deny(id: String) { pending.remove(id); publish() }
     /** Only the browser holding the random request ticket can collect its approved session. */
-    @Synchronized fun collect(id: String, ticket: String): String? {
+    @Synchronized fun collect(id: String, ticket: String, linksOnly: Boolean = false): String? {
         clean()
         val request = pending[id] ?: throw AccessDenied()
-        if (!equal(request.ticket, ticket)) throw AccessDenied()
+        if (request.request.linksOnly != linksOnly || !equal(request.ticket, ticket)) throw AccessDenied()
         val session = request.session ?: return null
         pending.remove(id)
         publish()
@@ -80,10 +80,10 @@ class WebAccess(private val now: () -> Long = System::currentTimeMillis) {
         pairingCode = null // One successfully persisted pairing consumes the code.
         return session.secret
     }
-    @Synchronized fun authorize(secret: String?): Browser {
+    @Synchronized fun authorize(secret: String?, linksOnly: Boolean = false): Browser {
         clean()
         if (secret == null) throw AccessDenied()
-        return sessions.values.firstOrNull { equal(it.secret, secret) }?.browser ?: throw AccessDenied()
+        return sessions.values.firstOrNull { it.browser.linksOnly == linksOnly && equal(it.secret, secret) }?.browser ?: throw AccessDenied()
     }
     @Synchronized fun revoke(id: String) {
         persist(sessions.filterKeys { it != id }.values)
@@ -94,11 +94,11 @@ class WebAccess(private val now: () -> Long = System::currentTimeMillis) {
     @Synchronized fun reset() {
         persist(emptyList()); sessions.clear(); cancelPairing()
     }
-    private fun createSession(browser: String, address: String): Session {
+    private fun createSession(browser: String, address: String, linksOnly: Boolean = false): Session {
         check(sessions.size < 32) { "Too many approved browsers" }
-        val entry = Browser(secret(), browser, address, now())
+        val entry = Browser(secret(), browser, address, now(), linksOnly)
         val session = Session(entry, secret())
-        persist(sessions.values + session)
+        if (!linksOnly) persist(sessions.values + session)
         sessions[entry.id] = session
         publish()
         return session
@@ -106,6 +106,10 @@ class WebAccess(private val now: () -> Long = System::currentTimeMillis) {
     @Synchronized fun expire() { clean() }
     private fun clean() {
         val time = now()
+        // Link-only grants are memory-only. They never enter the persistent full-access store.
+        sessions.entries.removeAll { (_, session) ->
+            session.browser.linksOnly && time - session.browser.approvedAt >= 86_400_000L
+        }
         if (pairingCode?.expiresAt?.let { it <= time } == true) pairingCode = null
         pending.entries.removeAll { it.value.request.expiresAt <= time }
         attempts.entries.removeAll { time - it.value.start >= 60_000 }

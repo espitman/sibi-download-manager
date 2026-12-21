@@ -73,10 +73,15 @@ import com.espitman.sdm.web.WebPanelRuntime
                 WebPanelButton(if (code == null) "Generate pairing code" else "Regenerate pairing code") { code = WebPanelRuntime.access.regenerateCode() }
                 Text("Codes expire after two minutes and can be used once.", color = SdmMuted, fontSize = 10.sp)
             }
+            if (status.running) {
+                Text("SDM COMPANION", color = SdmGoldHigh, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("On your computer, open the LAN address and go to Settings → Web panel → SDM Companion. The extension includes this LAN address. Open it and choose Connect to phone.", color = SdmMuted, fontSize = 11.sp)
+                Text("Send links only · Up to 24 hours · Trusted networks only", color = SdmMuted, fontSize = 10.sp)
+            }
             if (browsers.isNotEmpty()) Text("APPROVED BROWSERS", color = SdmGoldHigh, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             browsers.forEach { browser ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text(browser.browser, fontSize = 12.sp); Text(browser.address, color = SdmMuted, fontSize = 10.sp) }
+                    Column(Modifier.weight(1f)) { Text(browser.browser, fontSize = 12.sp); Text(browser.address + if (browser.linksOnly) " · Send links only" else " · Full access", color = SdmMuted, fontSize = 10.sp) }
                     WebPanelButton("Revoke", danger = true) { runCatching { WebPanelRuntime.access.revoke(browser.id) }.onFailure { onToast("Could not revoke browser access") } }
                 }
             }
@@ -88,7 +93,9 @@ import com.espitman.sdm.web.WebPanelRuntime
 @Composable internal fun WebAccessApproval() {
     val requests by WebPanelRuntime.access.requests.collectAsState()
     val request = requests.firstOrNull() ?: return
-    SettingsSheet(SdmIcons.Wifi, "LOCAL NETWORK", "Web panel access", "A browser on your local network wants to control SDM.",
+    SettingsSheet(SdmIcons.Wifi, "LOCAL NETWORK", "Web panel access", if (request.linksOnly)
+        "Allow this extension to send download links for up to 24 hours? It cannot browse files or change settings."
+    else "A browser on your local network wants full control of SDM.",
         { WebPanelRuntime.access.deny(request.id) }, true) {
         Text(request.browser, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp))
         Text(request.address, color = SdmMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
