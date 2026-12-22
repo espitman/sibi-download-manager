@@ -1905,6 +1905,7 @@ private fun DownloadDetailsScreen(
                 ) } ?: telemetry.metrics, if (download.isTorrent) (nativeTorrentTelemetry[download.id]?.peers ?: 0).toString() to "Peers" else null) }
                 item { SpeedChart(telemetry) }
                 item { DetailsActions(if(retryAt != null) TransferCardAction.Pause else detailsPrimaryAction(download.state), priorityActive, onPause = onPause, onCancel = { cancelOpen = true }, onPriority = onPriority, onCopy = { clipboard.setText(AnnotatedString(hero.sourceUrl)); onToast("Source URL copied") }) }
+                item { DiagnosticsRow(download.id, onToast) }
                 if (!download.isTorrent) item { TechnicalInfo(telemetry.technical) }
                 if (!download.isTorrent) item {
                     DisclosureInfo(
@@ -2205,6 +2206,59 @@ private fun DisclosureInfo(
                                 Box(contentAlignment = Alignment.Center) { Text("Cancel download", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold) }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticsRow(id: String, onToast: (String) -> Unit) {
+    val context = LocalContext.current
+    var open by rememberSaveable(id) { mutableStateOf(false) }
+    Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        SettingsCard {
+            ValueRow(SdmIcons.Speed, "Download diagnostics", "Timing and automatic retries", chevron = true) { open = true }
+        }
+    }
+    if (!open) return
+    val host = rememberSdmSheetHost()
+    var report by remember(id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(id) {
+        try {
+            report = AppRepositories.downloads(context).diagnostics(id) ?: "Download no longer exists"
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            report = "Unable to load diagnostics"
+        }
+    }
+    EdgeSheet(host.visible, { host.dismissThen { open = false } }) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Download diagnostics", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            val snapshot = report
+            if (snapshot == null) Text("Loading…", color = SdmMuted)
+            else {
+                SettingsCard {
+                    snapshot.lines().forEachIndexed { index, line ->
+                        if (index > 0) SettingDivider()
+                        Row(Modifier.fillMaxWidth().padding(16.dp)) {
+                            Text(line.substringBefore(": "), modifier = Modifier.weight(1f), fontSize = 14.sp)
+                            Text(line.substringAfter(": ", ""), color = SdmGoldHigh, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+                    }
+                }
+                if (snapshot.contains(": ")) SheetActionButton("Share report", true, Modifier.fillMaxWidth()) {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_TEXT, snapshot)
+                    }
+                    try {
+                        context.startActivity(android.content.Intent.createChooser(intent, "Share report"))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        onToast("No sharing app available")
                     }
                 }
             }

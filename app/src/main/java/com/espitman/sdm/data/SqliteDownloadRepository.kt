@@ -62,6 +62,18 @@ class SqliteDownloadRepository(
 
     override suspend fun awaitInitialized() = initialized.await()
 
+    override suspend fun diagnostics(id: String): String? = onIo {
+        awaitInitialized()
+        mutex.withLock {
+            val db = database.readableDatabase
+            val record = queryOne(db, id) ?: return@withLock null
+            val totals = db.timings(id) ?: return@withLock if (record.state == DownloadState.QUEUED) {
+                TimingTotals(record.createdAtEpochMillis).advance(record.stage(), System.currentTimeMillis()).report()
+            } else "No timing data recorded yet"
+            totals.advance(record.stage(), System.currentTimeMillis()).report()
+        }
+    }
+
     override suspend fun get(id: String): Download? = onIo {
         awaitInitialized()
         mutex.withLock { queryOne(database.readableDatabase, id) }
@@ -492,7 +504,7 @@ class SqliteDownloadRepository(
             database.writableDatabase.inTransaction { db ->
                 val current=queryUnfinished(db)
                 val next=DownloadQueueReorderMutation.groupToTop(current,sourceIds,nowEpochMillis)
-                next.forEach { persistIdentity(db,it.id,it) }
+                persistOrder(db, next)
                 changed=next.isNotEmpty()
             }
             if(changed)refreshLocked(database.readableDatabase)
@@ -516,8 +528,8 @@ class SqliteDownloadRepository(
                 next.forEach { download ->
                     val previous = previousById.getValue(download.id)
                     check(previous.state == download.state && previous.downloadedBytes == download.downloadedBytes)
-                    persistIdentity(db, download.id, download)
                 }
+                persistOrder(db, next.filter { it !== previousById[it.id] })
                 changed = true
             }
             if (changed) refreshLocked(database.readableDatabase)
@@ -709,7 +721,20 @@ class SqliteDownloadRepository(
         check(db.update("downloads", next.toValues(), "id = ?", arrayOf(id)) == 1) {
             "Concurrent update failed for download $id"
         }
+        db.recordStage(current, next, System.currentTimeMillis())
         addDailyTransferLocked(db, current.downloadedBytes, next.downloadedBytes, next.updatedAtEpochMillis)
+    }
+
+    private fun persistOrder(db: SQLiteDatabase, rows: List<Download>) {
+        db.compileStatement("UPDATE downloads SET priority=?,sort_order=?,updated_at=? WHERE id=?").use { statement ->
+            for (row in rows) {
+                statement.bindLong(1, row.priority.toLong())
+                statement.bindLong(2, row.sortOrder)
+                statement.bindLong(3, row.updatedAtEpochMillis)
+                statement.bindString(4, row.id)
+                check(statement.executeUpdateDelete() == 1)
+            }
+        }
     }
 
     private fun persistIdentity(db: SQLiteDatabase, id: String, next: Download) {

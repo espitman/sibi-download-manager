@@ -44,7 +44,7 @@ internal object SettingsPatch {
             }
             return current.copy(weeklySchedules = rows, dailyBulkScheduleEnabled = false).also { it.validate() }
         }
-        val allowed = setOf("connections", "simultaneous", "retryCount", "retryDelaySeconds", "wifiOnly",
+        val allowed = setOf("adaptiveConnections", "connections", "simultaneous", "retryCount", "retryDelaySeconds", "wifiOnly",
             "autoResume", "verifyCopies", "chargingOnly", "pauseLow", "threshold", "batteryResume", "allowRoaming", "unlimitedSpeed", "speedLimitMbps", "speedLimitWifiOnly", "theme",
             "dailyBulkScheduleEnabled", "dailyResumeMinute", "dailyPauseMinute")
         val scheduleKeys = current.weeklySchedules.orEmpty().flatMap {
@@ -82,6 +82,7 @@ internal object SettingsPatch {
                 rule.copy(enabled = bool(key + "enabled", rule.enabled),
                     start = integer(key + "start", rule.start), end = integer(key + "end", rule.end))
             },
+            adaptiveConnections = bool("adaptiveConnections", current.adaptiveConnections),
             connections = integer("connections", current.connections),
             simultaneous = integer("simultaneous", current.simultaneous),
             retryCount = integer("retryCount", current.retryCount),

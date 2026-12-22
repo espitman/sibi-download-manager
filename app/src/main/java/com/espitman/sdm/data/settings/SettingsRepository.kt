@@ -36,6 +36,7 @@ data class SdmSettings(
     val dailyPauseMinute: Int = 420,
     val verifyCopies: Boolean = false,
     val battery: BatteryRules = BatteryRules(),
+    val adaptiveConnections: Boolean = true,
     val allowRoaming: Boolean = false,
     val weeklySchedules: List<WeeklySchedule>? = null,
 ) {
@@ -77,6 +78,7 @@ class SettingsRepository internal constructor(private val preferences: SharedPre
         preferences.edit()
             .putInt("retry_count", value.retryCount)
             .putInt("retry_delay_seconds", value.retryDelaySeconds)
+            .putBoolean("adaptive_connections", value.adaptiveConnections)
             .putInt("connections", value.connections)
             .putInt("simultaneous", value.simultaneous)
             .putBoolean("verify_copies", value.verifyCopies)
@@ -110,6 +112,7 @@ class SettingsRepository internal constructor(private val preferences: SharedPre
     private fun read() = SdmSettings(
         retryCount = preferences.getInt("retry_count", 2).coerceIn(0,10),
         retryDelaySeconds = com.espitman.sdm.domain.AutomaticRetrySettings.normalizeDelay(preferences.getInt("retry_delay_seconds", 2)),
+        adaptiveConnections = preferences.getBoolean("adaptive_connections", true),
         connections = preferences.getInt("connections", 16),
         simultaneous = preferences.getInt("simultaneous", 3),
         verifyCopies = preferences.getBoolean("verify_copies", false),

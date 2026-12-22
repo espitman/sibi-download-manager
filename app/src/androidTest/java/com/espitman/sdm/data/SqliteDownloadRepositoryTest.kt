@@ -557,7 +557,8 @@ class SqliteDownloadRepositoryTest {
                 fileName = "active.bin",
                 destinationPath = "/tmp/active.bin",
                 totalBytes = 100,
-                downloadedBytes = 0,
+                // Resume at the existing offset. New bytes reset the consecutive retry count.
+                downloadedBytes = 55,
                 createdAtEpochMillis = 100,
                 automaticRetryCount = 2,
             ),
@@ -587,6 +588,7 @@ class SqliteDownloadRepositoryTest {
         repository!!.transition("active", DownloadState.CONNECTING, 200)
         repository!!.transition("active", DownloadState.DOWNLOADING, 300)
         repository!!.updateProgress("active", 55, 350)
+        assertEquals(2, repository!!.get("active")!!.automaticRetryCount)
         repository!!.transition("paused", DownloadState.CONNECTING, 200)
         repository!!.pauseAtExactOffset("paused", fileLengthBytes = 9, nowEpochMillis = 300)
 

@@ -131,6 +131,7 @@ object AppRepositories {
                 storageCapacity = storageCapacityProbe(appContext),
                 speedLimiter = limiter,
                 individualSpeedLimiter = individual::forDownload,
+                adaptiveConnections = { SettingsRepository.get(appContext).settings.value.adaptiveConnections },
                 segmentCount = { SettingsRepository.get(appContext).settings.value.connections },
                 requestContext = BrowserRequestContextRegistry::get,
                 networkUnavailable = { isNetworkOffline(appContext) },

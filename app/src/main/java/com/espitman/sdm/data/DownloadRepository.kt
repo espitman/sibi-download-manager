@@ -16,6 +16,7 @@ interface DownloadRepository {
 
     suspend fun awaitInitialized()
     suspend fun get(id: String): Download?
+    suspend fun diagnostics(id: String): String? = null
     /** Consistent snapshot for scheduler selection; serialized with writes when the implementation supports it. */
     suspend fun schedulingSnapshot(): List<Download> {
         awaitInitialized()

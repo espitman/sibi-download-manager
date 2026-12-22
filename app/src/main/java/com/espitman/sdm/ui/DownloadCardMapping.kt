@@ -130,7 +130,7 @@ internal fun filterDownloadCards(
     query: String,
 ): List<DownloadCardModel> {
     val matches = cards.filter { card ->
-        matchesDownloadCategory(card, category) && card.name.contains(query, ignoreCase = true)
+        matchesDownloadCategory(card, category) && (query.isEmpty() || card.name.contains(query, ignoreCase = true))
     }
     return if (category == DownloadCategory.Queued) matches.sortedBy { it.readyToStart } else matches
 }

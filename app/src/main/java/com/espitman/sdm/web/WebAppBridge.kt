@@ -344,6 +344,11 @@ class WebAppBridge(context: Context) {
                 val body = WebRouter.body(request)
                 WebRouter.json(value = backups.restore(browser.id, body.getString("review"), body.optBoolean("settings", true), body.optBoolean("confirmed", false)))
             }
+            request.method == "GET" && request.path.startsWith("/api/download/diagnostics/") -> {
+                val report = repository.diagnostics(request.path.removePrefix("/api/download/diagnostics/"))
+                    ?: return WebRouter.json(404, JSONObject().put("error", "Download no longer exists"))
+                WebRouter.json(value = JSONObject().put("report", report))
+            }
             request.method == "GET" && request.path.startsWith("/api/download/link/") -> {
                 val id = request.path.removePrefix("/api/download/link/")
                 val record = repository.get(id) ?: return WebRouter.json(404, JSONObject().put("error", "Download no longer exists"))

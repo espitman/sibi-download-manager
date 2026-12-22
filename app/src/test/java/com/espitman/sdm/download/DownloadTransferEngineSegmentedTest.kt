@@ -343,6 +343,39 @@ class DownloadTransferEngineSegmentedTest {
         assertEquals(0, server.requestCount)
     }
 
+    @Test fun adaptiveBatchesPreserveAllRangesAndBytes() = runBlocking {
+        payload = ByteArray(4 * 1024 * 1024 + 17) { (it % 251).toByte() }
+        server.dispatcher = rangeDispatcher(false)
+        val (repo, destination, part) = fixture("adaptive")
+        val engine = DownloadTransferEngine(ioDispatcher = Dispatchers.IO,
+            segmentCount = { 8 }, adaptiveConnections = { true })
+        engine.executeTransfer("adaptive", server.url("/file").toString(), part, repo)
+        assertEquals(DownloadState.COMPLETED, repo.get("adaptive")!!.state)
+        assertArrayEquals(payload, destination.readBytes())
+        assertEquals(8, requests.distinct().size)
+    }
+
+    @Test fun rateLimitReducesNextTransferToOneStreamOnSameHost() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(429)
+        }
+        val peak = java.util.concurrent.atomic.AtomicInteger()
+        val engine = DownloadTransferEngine(ioDispatcher = Dispatchers.IO, adaptiveConnections = { true },
+            segmentCount = { 4 }, onChunkRead = {
+                peak.accumulateAndGet(HttpConnectionTelemetry.active.value["next"] ?: 0, ::maxOf)
+            })
+        val (first, _, part) = fixture("limited")
+        val url = server.url("/file").toString()
+        engine.executeTransfer("limited", url, part, first)
+        assertEquals(DownloadState.FAILED, first.get("limited")!!.state)
+        assertTrue(first.get("limited")!!.error.orEmpty(), first.get("limited")!!.error.orEmpty().contains("429"))
+        server.dispatcher = rangeDispatcher(false)
+        val (second, output, nextPart) = fixture("next")
+        engine.executeTransfer("next", url, nextPart, second)
+        assertEquals(1, peak.get())
+        assertArrayEquals(payload, output.readBytes())
+    }
+
     private fun rangeDispatcher(ignoreRanges: Boolean) = object : Dispatcher() {
         override fun dispatch(request: RecordedRequest): MockResponse {
             val range = request.getHeader("Range")

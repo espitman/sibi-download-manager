@@ -34,7 +34,7 @@ object DownloadBackupCodec {
             .put("connections",s.connections).put("simultaneous",s.simultaneous).put("autoResume",s.autoResume).put("verifyCopies",s.verifyCopies)
             .put("chargingOnly",s.battery.chargingOnly).put("pauseLow",s.battery.pauseLow)
             .put("batteryThreshold",s.battery.threshold).put("batteryResume",s.battery.resume)
-            .put("allowRoaming",s.allowRoaming)
+            .put("allowRoaming",s.allowRoaming).put("adaptiveConnections",s.adaptiveConnections)
             .put("wifiOnly",s.wifiOnly).apply {
                 if (includeNotifications) put("downloadComplete",s.downloadComplete).put("speedAlerts",s.speedAlerts)
                 else put("omitNotifications", true)
@@ -94,6 +94,7 @@ object DownloadBackupCodec {
                     if (s.has("batteryThreshold")) s.strictInt("batteryThreshold") else 20,
                     s.optBoolean("batteryResume",true)),
                 connections=s.strictInt("connections"), simultaneous=s.strictInt("simultaneous"),
+                adaptiveConnections=s.optBoolean("adaptiveConnections", true),
                 allowRoaming=s.optBoolean("allowRoaming", false),
                 verifyCopies=s.optBoolean("verifyCopies",false),autoResume=s.getBoolean("autoResume"),wifiOnly=s.getBoolean("wifiOnly"),downloadComplete=if (s.optBoolean("omitNotifications")) true else s.getBoolean("downloadComplete"),
                 speedAlerts=if (s.optBoolean("omitNotifications")) false else s.getBoolean("speedAlerts"),theme=s.getString("theme"),unlimitedSpeed=s.getBoolean("unlimitedSpeed"),

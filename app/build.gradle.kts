@@ -19,6 +19,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (providers.gradleProperty("sdmStress").orNull == "true") applicationIdSuffix = ".stress"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

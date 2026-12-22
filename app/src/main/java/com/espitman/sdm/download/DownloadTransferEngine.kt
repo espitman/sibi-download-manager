@@ -77,8 +77,10 @@ class DownloadTransferEngine(
     private val requestContext: (String) -> ScopedRequestContext? = { null },
     private val networkUnavailable: () -> Boolean = { false },
     private val usbIssue: ((Download) -> PublicationPhase?)? = null,
+    private val adaptiveConnections: () -> Boolean = { false },
     private val preserveSegmentsOnPause: () -> Boolean = { false },
 ) {
+    private val serverLimits = ServerLimits()
     private val okHttpClient = okHttpClient.newBuilder()
         .addNetworkInterceptor(ScopedRequestContextInterceptor())
         .build()
@@ -744,31 +746,46 @@ class DownloadTransferEngine(
         var lastReportedAt = clock.currentTimeMillis()
         return try {
             coroutineScope {
-                ranges.mapIndexed { index, range ->
-                    async {
-                        downloadSegment(
-                            downloadId = downloadId,
-                            url = url,
-                            range = range,
-                            totalBytes = totalBytes,
-                            validators = validators,
-                            output = segmentFiles[index],
-                            existingBytes = if (resuming) progress[index] else 0L,
-                            individualLimiter = individualSpeedLimiter(downloadId),
-                            requestContext = requestContext,
-                        ) { written ->
-                            progressMutex.withLock {
-                                progress[index] += written
-                                val aggregate = progress.sum()
-                                if (shouldPublishProgress(aggregate, lastReportedBytes, lastReportedAt, totalBytes)) {
-                                    updateProgress(repository, downloadId, aggregate)
-                                    lastReportedBytes = aggregate
-                                    lastReportedAt = clock.currentTimeMillis()
+                val host = okhttp3.Request.Builder().url(url).build().url.host
+                val userLimit = com.espitman.sdm.data.SiteProfiles.match(url)?.connections ?: segmentCount()
+                val limit = userLimit.coerceIn(1, ranges.size)
+                val controller = if (adaptiveConnections()) AdaptiveConnections(serverLimits.ceiling(host, limit, System.nanoTime())) else null
+                var offset = 0
+                while (offset < ranges.size) {
+                    val width = controller?.let { serverLimits.ceiling(host, it.parallelism, System.nanoTime()) } ?: limit
+                    val end = minOf(offset + width, ranges.size)
+                    val before = progress.sum()
+                    val started = System.nanoTime()
+                    (offset until end).map { index ->
+                        val range = ranges[index]
+                        async {
+                            downloadSegment(
+                                downloadId = downloadId,
+                                url = url,
+                                range = range,
+                                batchWidth = width,
+                                totalBytes = totalBytes,
+                                validators = validators,
+                                output = segmentFiles[index],
+                                existingBytes = if (resuming) progress[index] else 0L,
+                                individualLimiter = individualSpeedLimiter(downloadId),
+                                requestContext = requestContext,
+                            ) { written ->
+                                progressMutex.withLock {
+                                    progress[index] += written
+                                    val aggregate = progress.sum()
+                                    if (shouldPublishProgress(aggregate, lastReportedBytes, lastReportedAt, totalBytes)) {
+                                        updateProgress(repository, downloadId, aggregate)
+                                        lastReportedBytes = aggregate
+                                        lastReportedAt = clock.currentTimeMillis()
+                                    }
                                 }
                             }
                         }
-                    }
-                }.awaitAll()
+                    }.awaitAll()
+                    controller?.sample(progress.sum() - before, System.nanoTime() - started)
+                    offset = end
+                }
             }
             val parent = tempFile.parentFile
             if (parent != null && !parent.exists() && !parent.mkdirs()) {
@@ -857,6 +874,7 @@ class DownloadTransferEngine(
         downloadId: String,
         url: String,
         range: TransferByteRange,
+        batchWidth: Int,
         totalBytes: Long,
         validators: HttpRangeResume.ResumeValidators,
         output: File,
@@ -884,6 +902,9 @@ class DownloadTransferEngine(
         }
         try {
             call.execute().use { response ->
+                if (response.code == 429 || response.code == 503) {
+                    serverLimits.throttle(request.url.host, batchWidth, System.nanoTime())
+                }
                 if (response.code != HttpRangeResume.HTTP_PARTIAL_CONTENT) {
                     throw SegmentFallbackException(
                         message = "HTTP ${response.code}: expected 206 Partial Content",

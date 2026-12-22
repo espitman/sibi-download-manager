@@ -8,8 +8,9 @@ import com.espitman.sdm.ui.*
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class DownloadOverview(private val context: Context) {
-    private val repository = AppRepositories.downloads(context)
+internal class DownloadOverview(private val context: Context,
+    private val repository: DownloadRepository = AppRepositories.downloads(context),
+) {
     private val after = AfterDownload.get(context)
     private val speeds = RecentTransferSpeedTracker()
 
@@ -140,6 +141,7 @@ internal class DownloadOverview(private val context: Context) {
                     }))
             }))
             .put("zone", java.time.ZoneId.systemDefault().id).put("downloads", downloads).put("settings", JSONObject()
+                .put("adaptiveConnections", settings.adaptiveConnections)
                 .put("connections", settings.connections).put("simultaneous", settings.simultaneous)
                 .put("wifiOnly", settings.wifiOnly).put("retryCount", settings.retryCount).put("retryDelaySeconds", settings.retryDelaySeconds)
                 .put("autoResume", settings.autoResume).put("verifyCopies", settings.verifyCopies).put("allowRoaming", settings.allowRoaming)

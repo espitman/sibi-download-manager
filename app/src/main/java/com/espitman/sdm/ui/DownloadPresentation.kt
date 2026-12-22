@@ -15,13 +15,14 @@ internal data class DownloadTabs(
 )
 
 internal fun downloadTabs(records: List<Download>, cards: List<DownloadCardModel>, query: String = ""): DownloadTabs {
-    val byId = cards.associateBy { it.id }
-    val ordered = orderDownloadCards(cards)
+    val matching = if (query.isEmpty()) cards else cards.filter { it.name.contains(query, ignoreCase = true) }
+    val byId = matching.associateBy { it.id }
+    val ordered = orderDownloadCards(matching)
     val ids = DownloadCategory.entries.associateWith { category ->
         val source = if (category == DownloadCategory.Queued)
             orderedDownloads(records, category).mapNotNull { byId[it.id] }
         else ordered
-        filterDownloadCards(source, category, query).map { it.id }
+        filterDownloadCards(source, category, "").map { it.id }
     }
     return DownloadTabs(ids, downloadTabCounts(cards))
 }

@@ -37,9 +37,10 @@ object DownloadQueueReorderMutation {
         if (next.map { it.id to it.priority } == ordered.map { it.id to it.priority }) return emptyList()
 
         // Only the target tier needs rebasing; unrelated tiers retain exact metadata.
+        val sourcePriorities = sources.associate { it.id to it.priority }
         return next.groupBy { it.priority }.values.flatMap { tier ->
             if (tier.first().priority != target.priority) tier else tier.mapIndexed { index, download ->
-                if (download.sortOrder == index.toLong() && ordered.first { it.id == download.id }.priority == download.priority) download else download.copy(
+                if (download.sortOrder == index.toLong() && (sourcePriorities[download.id] ?: download.priority) == download.priority) download else download.copy(
                     sortOrder = index.toLong(),
                     updatedAtEpochMillis = max(nowEpochMillis, download.updatedAtEpochMillis),
                 )

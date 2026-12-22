@@ -109,7 +109,7 @@ internal fun settingsSearchCatalog(
         groupTitle = "DOWNLOAD BEHAVIOR",
         title = "Connections",
         subtitle = "Parallel threads per download",
-        synonyms = listOf("threads", "parallel", "segment"),
+        synonyms = listOf("threads", "parallel", "segment", "adaptive connections"),
     ),
     SettingsSearchItem(
         row = SettingsSearchRow.Simultaneous,

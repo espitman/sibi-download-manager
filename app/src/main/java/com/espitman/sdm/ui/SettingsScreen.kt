@@ -235,7 +235,13 @@ internal fun SettingsScreen(
     }
 
     when (renderedOverlay) {
-        SettingsOverlay.Connections -> SettingsSheet(SdmIcons.Connections, "DOWNLOAD BEHAVIOR", "Connections per download", "Choose the number of parallel threads used for each file.", { overlay = null }, overlay != null) {
+        SettingsOverlay.Connections -> SettingsSheet(SdmIcons.Connections, "DOWNLOAD BEHAVIOR", "Connections per download", "Choose the maximum number of parallel connections per file.", { overlay = null }, overlay != null) {
+            SettingsCard {
+                ToggleRow(SdmIcons.Speed, "Adaptive connections", "Adjust to speed and server limits", settings.adaptiveConnections) { enabled ->
+                    repository.update { it.copy(adaptiveConnections = enabled) }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             NumberGrid(listOf(8, 16, 24, 32), connections, 4) {
                 repository.update { current -> current.copy(connections = it) }; overlay = null; toast("$it connections per download")
             }
