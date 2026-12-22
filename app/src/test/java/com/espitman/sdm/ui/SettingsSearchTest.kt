@@ -40,6 +40,8 @@ class SettingsSearchTest {
         assertRows("theme", SettingsSearchRow.Theme)
         assertRows("language", SettingsSearchRow.Language)
         assertRows("version", SettingsSearchRow.Version)
+        assertRows("GPL", SettingsSearchRow.License)
+        assertRows("license", SettingsSearchRow.License)
         assertRows("reset", SettingsSearchRow.Reset)
         assertRows("restart tutorial", SettingsSearchRow.Tutorial)
         assertRows("help", SettingsSearchRow.Tutorial)

@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import com.espitman.sdm.data.SdmLicense
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -220,6 +222,16 @@ internal fun SettingsScreen(
                         }
                         add(SettingsSearchRow.Version) {
                             ValueRow(SdmIcons.Info, "SDM version", "Sibi Download Manager", version)
+                        }
+                        add(SettingsSearchRow.License) {
+                            val uriHandler = LocalUriHandler.current
+                            ValueRow(SdmIcons.Info, "License · ${SdmLicense.id}", SdmLicense.copyright, chevron = true) {
+                                try {
+                                    uriHandler.openUri(SdmLicense.url)
+                                } catch (_: IllegalArgumentException) {
+                                    onToast("No browser available to open the license")
+                                }
+                            }
                         }
                     }
                 }

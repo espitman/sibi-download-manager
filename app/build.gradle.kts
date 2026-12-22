@@ -87,3 +87,11 @@ val companionPackage = tasks.register<Zip>("packageSdmChromium") {
     isReproducibleFileOrder = true
 }
 tasks.named("preBuild") { dependsOn(companionPackage) }
+
+val licenseAssets = layout.buildDirectory.dir("generated/licenseAssets")
+android.sourceSets["main"].assets.srcDir(licenseAssets)
+val packageLicenses = tasks.register<Sync>("packageLicenses") {
+    from(rootProject.file("LICENSE"), rootProject.file("NOTICE"))
+    into(licenseAssets.map { it.dir("licenses") })
+}
+tasks.named("preBuild") { dependsOn(packageLicenses) }

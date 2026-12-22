@@ -1,5 +1,10 @@
 # Sibi Download Manager (SDM)
 
+[![License GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-d8b52d)](LICENSE)
+
+[Download SDM 0.2.87](https://github.com/espitman/sibi-download-manager/releases/download/v0.2.87/SDM.apk) · [Matching source](https://github.com/espitman/sibi-download-manager/tree/v0.2.87) · [All releases](https://github.com/espitman/sibi-download-manager/releases)
+
+
 SDM is a native Android download manager built with Kotlin, Jetpack Compose, OkHttp, and a versioned SQLite repository. It accepts direct HTTP/HTTPS links, magnet links and `.torrent` files, saves real files, and keeps the approved Open Design interface for Downloads, Browser, Files, Settings, and Add. Android 8.0 (API 26) is the declared minimum; the target SDK is 35.
 
 ## Downloads
@@ -44,3 +49,7 @@ The interface embeds IBM Plex Sans under its [SIL Open Font License](app/src/mai
 Implementation progress and per-task evidence are in [TODO.md](TODO.md).
 
 Torrent downloads use an embedded native engine, selected-file downloads and the existing queue. See [torrent behavior, storage and licenses](docs/torrent-downloads.md).
+
+## License
+
+Copyright © 2026 Saeed Heidari. SDM is free software under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). See [NOTICE](NOTICE) for trademark terms and [third-party notices](app/src/main/assets/licenses) for bundled components. For older releases, consult the source at the corresponding tag.

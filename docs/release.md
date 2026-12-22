@@ -2,6 +2,10 @@
 
 The current release candidate uses application ID `com.espitman.sdm`, `versionName=0.2.87`, and `versionCode=89`. The declared minimum is Android 8.0 (API 26), with target SDK 35. The release build is non-debuggable and currently keeps code shrinking off; it has no configured distribution signing identity.
 
+## Source distribution
+
+Build from a clean tagged commit. Include LICENSE, NOTICE and third-party notices in the APK. Publish the complete corresponding source with build scripts next to the binary on each release. Link to the exact tag and its source archive in the release notes. Verify both links before announcing the release. Update the version, APK and matching source links in README.md and website/index.html together.
+
 ## Build
 
 With JDK 17 and Android SDK API 35:

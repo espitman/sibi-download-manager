@@ -1,0 +1,22 @@
+Sibi Download Manager (SDM)
+Copyright © 2026 Saeed Heidari
+SPDX-License-Identifier: GPL-3.0-only
+
+You may redistribute and modify SDM under version 3 only of the GNU General
+Public License as published by the Free Software Foundation. SDM is provided
+without any warranty, including the implied warranties of merchantability
+or fitness for a particular purpose. See LICENSE for the complete terms.
+
+The SDM name, Sibi Download Manager name and SDM logos are reserved as
+brand identifiers. No trademark rights are granted. You may accurately
+identify SDM and describe the origin of a fork. Do not imply endorsement
+or present modified builds as official. This notice does not restrict
+rights granted under the GPL or lawful descriptive use.
+
+Third-party code, fonts and other materials retain their own licenses.
+See app/src/main/assets/licenses and the notices distributed with each
+component. In the APK, the notices are under assets/licenses/.
+
+Source and build instructions
+https://github.com/espitman/sibi-download-manager
+https://github.com/espitman/sibi-download-manager/releases

@@ -79,3 +79,6 @@
 @media (prefers-reduced-motion:reduce) {
   html {scroll-behavior:auto}
 }
+
+.get .buttons,.footer,.footer div {flex-wrap:wrap}
+.hero .visual {overflow:clip; overflow-clip-margin:12px}

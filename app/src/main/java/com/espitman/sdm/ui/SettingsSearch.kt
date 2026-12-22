@@ -39,6 +39,7 @@ internal enum class SettingsSearchRow {
     Language,
     Tutorial,
     Version,
+    License,
     Reset,
 }
 
@@ -205,6 +206,7 @@ internal fun settingsSearchCatalog(
         subtitle = "Sibi Download Manager",
         synonyms = listOfNotNull("about", "version", "release", versionName.takeIf { it.isNotBlank() }),
     ),
+    SettingsSearchItem(SettingsSearchRow.License, "ABOUT", "License", com.espitman.sdm.data.SdmLicense.id, listOf("GPL", "copyright", "open source")),
     SettingsSearchItem(
         row = SettingsSearchRow.Reset,
         groupTitle = "",
