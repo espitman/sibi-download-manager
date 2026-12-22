@@ -1,5 +1,11 @@
 package com.espitman.sdm.ui
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.flow.transform
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
 import com.espitman.sdm.data.pauseTargets
 
 import androidx.activity.compose.BackHandler
@@ -229,11 +235,20 @@ internal fun InteractiveDownloadsScreen(
         val observation = completedVisibility.observe { hiddenCompletedIds = it }
         onDispose { observation.close() }
     }
-    val records by repository.downloads.collectAsState()
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val resumed = lifecycleState == Lifecycle.State.RESUMED
+    // StateFlow conflates intermediate progress while the UI waits. Always deliver the latest value.
+    val records by remember(repository) {
+        repository.downloads.transform { rows ->
+            emit(rows)
+            if (rows.any { it.state == DownloadState.DOWNLOADING }) delay(250L)
+        }
+    }.collectAsStateWithLifecycle(repository.downloads.value, minActiveState = Lifecycle.State.RESUMED)
     val availability = com.espitman.sdm.storage.LibraryAvailability
     val unavailable by availability.messages.collectAsState()
     val completed = remember(records) { records.filter { it.state == DownloadState.COMPLETED } }
-    LaunchedEffect(completed) {
+    LaunchedEffect(resumed, completed) {
+        if (!resumed) return@LaunchedEffect
         do {
             availability.refresh(context,completed)
             delay(8500)
@@ -249,7 +264,8 @@ internal fun InteractiveDownloadsScreen(
     }
     val hasRetryWait = records.any { it.state == DownloadState.FAILED }
     val hasScheduledQueue = records.any { it.state == DownloadState.QUEUED && it.schedule != null }
-    LaunchedEffect(hasActive, hasRetryWait, hasScheduledQueue) {
+    LaunchedEffect(resumed, hasActive, hasRetryWait, hasScheduledQueue) {
+        if (!resumed) return@LaunchedEffect
         while (true) {
             nowEpochMillis = System.currentTimeMillis()
             delay(
@@ -264,7 +280,8 @@ internal fun InteractiveDownloadsScreen(
     val zoneId = ZoneId.systemDefault()
     val dayKey = DailyTransferAccounting.dayKey(nowEpochMillis, zoneId)
     var downloadedTodayBytes by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(records, dayKey) {
+    LaunchedEffect(resumed, records, dayKey) {
+        if (!resumed) return@LaunchedEffect
         downloadedTodayBytes = transferredBytesForLocalDayOrZero {
             repository.transferredBytesForLocalDay(nowEpochMillis, zoneId)
         }
@@ -277,7 +294,8 @@ internal fun InteractiveDownloadsScreen(
     LaunchedEffect(downloadingIds) {
         displayedRates = displayedRates.filterKeys { it in downloadingIds }
     }
-    LaunchedEffect(hasActive) {
+    LaunchedEffect(resumed, hasActive) {
+        if (!resumed) return@LaunchedEffect
         if (!hasActive) {
             displayedRates = emptyMap()
             return@LaunchedEffect
@@ -292,8 +310,8 @@ internal fun InteractiveDownloadsScreen(
         .values.fold(0L, ::saturatingAdd)
     val retryPreferences by SettingsRepository.get(LocalContext.current).settings.collectAsState()
     val retrySettings = retryPreferences.automaticRetry()
-    val copyPercentages by com.espitman.sdm.storage.CopyProgress.percentages.collectAsState()
-    val torrentStats by com.espitman.sdm.torrent.TorrentRuntime.telemetry.collectAsState()
+    val copyPercentages by com.espitman.sdm.storage.CopyProgress.percentages.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.RESUMED)
+    val torrentStats by com.espitman.sdm.torrent.TorrentRuntime.telemetry.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.RESUMED)
     val afterStore = remember { com.espitman.sdm.data.AfterDownload.get(context) }
     val afterRevision by afterStore.revision.collectAsState()
     var afterOpen by remember { mutableStateOf(false) }
@@ -1770,7 +1788,7 @@ private fun DownloadDetailsScreen(
     val speedTracker = remember(download.id) { DownloadDetailsSpeedTracker() }
     val retryPreferences by SettingsRepository.get(LocalContext.current).settings.collectAsState()
     val retryAt = retryPreferences.automaticRetry().dueAt(download)
-    val copyProgress by com.espitman.sdm.storage.CopyProgress.percentages.collectAsState()
+    val copyProgress by com.espitman.sdm.storage.CopyProgress.percentages.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.RESUMED)
     val hero = mapDownloadToDetailsPresentation(download, nowEpochMillis).let {
         val label = publicationLabel(download, copyProgress[download.id])
         if (label != null) return@let it.copy(stateLabel = label.uppercase(), stateTone = DownloadDetailsStateTone.Muted)
@@ -1783,7 +1801,7 @@ private fun DownloadDetailsScreen(
     val telemetry = remember(download, nowEpochMillis, activeHttpConnections) {
         mapDownloadDetailsTelemetry(download, speedTracker.observe(download, nowEpochMillis), activeHttpConnections)
     }
-    val nativeTorrentTelemetry by com.espitman.sdm.torrent.TorrentRuntime.telemetry.collectAsState()
+    val nativeTorrentTelemetry by com.espitman.sdm.torrent.TorrentRuntime.telemetry.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.RESUMED)
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val folderPicker = rememberFileManagerPickerController()

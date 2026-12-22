@@ -325,8 +325,9 @@ object AppRepositories {
 
     private fun effectiveRate(context: Context): Long? {
         val settings = SettingsRepository.get(context).settings.value
+        // Called for every buffer. Default-network callbacks also wake the limiter on transport changes.
         return SpeedLimitPolicy.effectiveBytesPerSecond(settings.unlimitedSpeed, settings.speedLimitMbps,
-            settings.speedLimitWifiOnly, connectivityMonitor?.current()?.transport ?: com.espitman.sdm.download.ValidatedTransport.NONE)
+            settings.speedLimitWifiOnly, connectivityMonitor?.connectivity?.value?.transport ?: com.espitman.sdm.download.ValidatedTransport.NONE)
     }
 
     fun torrentRateLimit(context: Context): Int {

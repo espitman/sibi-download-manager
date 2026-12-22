@@ -1,4 +1,7 @@
 package com.espitman.sdm.ui
+
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -174,7 +177,7 @@ internal fun BrowserScreen(
     var linkTarget by remember { mutableStateOf<String?>(null) }
     var canForward by remember { mutableStateOf(false) }
     val clipboard = context.getSystemService(ClipboardManager::class.java)
-    val records by AppRepositories.downloads(context).downloads.collectAsState()
+    val records by AppRepositories.downloads(context).downloads.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.RESUMED)
     val speeds = remember { RecentTransferSpeedTracker() }
     val transfers = remember(records) {
         TransferNotificationAggregate.from(records, speeds.aggregateBytesPerSecond(records, android.os.SystemClock.elapsedRealtime()))

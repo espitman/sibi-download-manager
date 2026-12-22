@@ -1,5 +1,8 @@
 package com.espitman.sdm.ui
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -88,7 +91,7 @@ internal fun AddDownloadSheet(
     }
     val parsedLinks = remember(url) { parseDownloadLinks(url) }
     val singleUrl = parsedLinks.urls.singleOrNull()
-    val records by AppRepositories.downloads(context).downloads.collectAsState()
+    val records by AppRepositories.downloads(context).downloads.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.RESUMED)
     var checkNumber by remember(url) { mutableIntStateOf(0) }
     var checking by remember(url) { mutableStateOf(false) }
     var similarity by remember(url) { mutableStateOf(emptyList<com.espitman.sdm.download.SimilarityReview>()) }

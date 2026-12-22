@@ -1,5 +1,8 @@
 package com.espitman.sdm.ui
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -263,7 +266,7 @@ internal fun FilesScreen(
 ) {
     val context = LocalContext.current
     val repository = AppRepositories.downloads(context)
-    val records by repository.downloads.collectAsState()
+    val records by repository.downloads.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.RESUMED)
     val probe = remember(context) { ContentResolverCompletedFileProbe(context) }
     val contentDocuments = remember(context) { DocumentsContractContentDocuments(context) }
     val actionScope = rememberCoroutineScope()
