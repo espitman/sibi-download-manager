@@ -70,13 +70,13 @@ function renderDownloads() {
     const banner=headers.filter(h=>!h.ancestors.some(id=>collapsedGroups.has(id))).map(h=>
       `<tr><td colspan="8"><button style="margin-inline-start:${h.ancestors.length*16}px" data-action="fold-group" data-group="${escapeText(h.id)}">${collapsedGroups.has(h.id)?'▸':'▾'} ${escapeText(h.name)} · ${escapeText(h.summary)} · ${escapeText(h.progress)}</button> <button data-action="groups" data-group="${escapeText(h.id)}">Manage</button></td></tr>`).join('');
     if(layout?.owners?.[row.id]?.some(id=>collapsedGroups.has(id)))return banner;
-    return banner+`<tr class="${state.selected.has(row.id)?'selected':''}" aria-selected="${state.selected.has(row.id)}" data-row-state="${row.state}" data-seeding="${!!row.seeding}" data-id="${escapeText(row.id)}" draggable="${state.tab==='queue'&&row.readyToStart&&!state.offline}"><td><input type="checkbox" data-select="${escapeText(row.id)}" aria-label="Select ${escapeText(row.name)}" ${state.selected.has(row.id)?'checked':''}></td><td><div class="download-identity">${state.tab==='queue'?`<span class="queue-grip" ${row.readyToStart?'':'style="visibility:hidden"'} title="Drag to reorder" aria-hidden="true">${icon('grip')}</span><span class="queue-position" aria-label="Queue position ${index+1}">${index+1}</span>`:''}<div class="name-cell" data-details="${escapeText(row.id)}" tabindex="0" role="button">${icon(row.torrent?'link':'file')}<span>${escapeText(row.name)}</span></div></div></td><td><span class="download-status ${row.seeding||row.state==='DOWNLOADING'?'green':row.state==='FAILED'?'danger':'muted'}"><span class="status-dot" aria-hidden="true"></span>${escapeText(row.status)}</span>${row.state==='FAILED'&&row.error?`<small class="mobile-download-error">${escapeText(row.error)}</small>`:''}</td><td>${percent(row).toFixed(0)}%<div class="progress"><i style="width:${percent(row)}%"></i></div></td><td>${(row.copySpeed&&!state.offline?escapeText(row.copySpeed):liveSpeed(row.speed,row.id))}<br><small class="muted">${size(row.downloaded)} / ${size(row.total)}</small></td><td>${liveRemaining(row)}</td><td>${row.torrent?row.peers+' peers':row.connections}</td><td><div class="row-actions"><button data-command="${escapeText(row.command)}" data-id="${escapeText(row.id)}" aria-label="${transferLabel(row)}" ${state.offline||!row.command?'disabled':''}>${icon(pauseAction(row)?'pause':'play')}</button><button data-details="${escapeText(row.id)}" aria-label="Download details">${icon('more')}</button></div></td></tr>`;}).join('');
+    return banner+`<tr class="${state.selected.has(row.id)?'selected':''}" aria-selected="${state.selected.has(row.id)}" data-row-state="${row.state}" data-seeding="${!!row.seeding}" data-id="${escapeText(row.id)}" draggable="${!state.snapshot.customView&&state.tab==='queue'&&row.readyToStart&&!state.offline}"><td><input type="checkbox" data-select="${escapeText(row.id)}" aria-label="Select ${escapeText(row.name)}" ${state.selected.has(row.id)?'checked':''}></td><td><div class="download-identity">${!state.snapshot.customView&&state.tab==='queue'?`<span class="queue-grip" ${row.readyToStart?'':'style="visibility:hidden"'} title="Drag to reorder" aria-hidden="true">${icon('grip')}</span><span class="queue-position" aria-label="Queue position ${index+1}">${index+1}</span>`:''}<div class="name-cell" data-details="${escapeText(row.id)}" tabindex="0" role="button">${icon(row.torrent?'link':'file')}<span>${escapeText(row.name)}</span></div></div></td><td><span class="download-status ${row.seeding||row.state==='DOWNLOADING'?'green':row.state==='FAILED'?'danger':'muted'}"><span class="status-dot" aria-hidden="true"></span>${escapeText(row.status)}</span>${afterResult(row)}${row.state==='FAILED'&&row.error?`<small class="mobile-download-error">${escapeText(row.error)}</small>`:''}</td><td>${percent(row).toFixed(0)}%<div class="progress"><i style="width:${percent(row)}%"></i></div></td><td>${(row.copySpeed&&!state.offline?escapeText(row.copySpeed):liveSpeed(row.speed,row.id))}<br><small class="muted">${size(row.downloaded)} / ${size(row.total)}</small></td><td>${liveRemaining(row)}</td><td>${row.torrent?row.peers+' peers':row.connections}</td><td><div class="row-actions"><button data-command="${escapeText(row.command)}" data-id="${escapeText(row.id)}" aria-label="${transferLabel(row)}" ${state.offline||!row.command?'disabled':''}>${icon(pauseAction(row)?'pause':'play')}</button><button data-details="${escapeText(row.id)}" aria-label="Download details">${icon('more')}</button></div></td></tr>`;}).join('');
   const list=body?`<div class="table-wrap downloads-table"><table><colgroup><col class="select-column"><col class="name-column"><col class="status-column"><col class="progress-column"><col class="speed-column"><col class="eta-column"><col class="connections-column"><col class="actions-column"></colgroup><thead><tr><th><input id="select-all" type="checkbox" aria-label="Select all visible downloads"></th><th>Name</th><th>Status</th><th>Progress</th><th>Speed / Size</th><th>ETA</th><th>Connections</th><th>Actions</th></tr></thead><tbody>${body}</tbody></table></div>`:`<div class="panel empty">${icon('download')}<h2>${state.query?'No matching downloads':'No downloads yet'}</h2><p>Add a link or a torrent to start downloading on your phone.</p></div>`;
   const selection=state.snapshot.selection;
   const pauseSelected=selection?.action==='pause';
   const bulkControl=(text,action,glyph,disabled=false,cls='')=>button(text,action,glyph,cls).replace('<button',disabled?'<button disabled':'<button');
   const bulk=state.selected.size?`<div class="bulk download-bulk" role="group" aria-label="Selected downloads"><button class="plain clear-selection" data-action="clear-download-selection" aria-label="Clear selection">${icon('close')}</button><span class="selection">${state.selected.size} selected</span>${bulkControl(pauseSelected?'Pause':'Resume','bulk-toggle',pauseSelected?'pause':'play',!selection?.ids.length)}${button('Priority','bulk-priority','priority')}${bulkControl('Refresh links','bulk-refresh-links','link',!selection?.refresh)}${bulkControl('Move to top','bulk-top','download',!selection?.top)}${button('Remove','bulk-remove','close','danger')}</div>`:'';
-  $('#app').innerHTML=shell('Downloads',`<section class="stats">${stats}</section><nav class="tabs" aria-label="Download filters">${tabs}</nav>${button(state.selected.size?'Group selected':'Groups','groups','layers','plain')}${state.tab==='queue'?button('Queue storage','queue-storage','folder','plain'):''}${state.tab==='completed'?(state.snapshot.completedIds?.length?button('Clear All','clear-completed',null,'plain'):''):button('Download All','all-download',null,'plain')+button('Pause All','all-pause',null,'plain')}${button('Import TXT','txt-import',null,'plain')}${button('Export TXT','txt-export',null,'plain')}${list}${bulk}${state.tab==='queue'&&rows().some(row=>row.readyToStart)?`<div class="queue-drop-top" data-queue-drop-top><span>${icon('arrow-up')}Drop here to reorder</span>${button('Move to top','bulk-top',null,'primary').replace('<button',state.selected.size?'<button':'<button disabled')}</div>`:''}`);
+  $('#app').innerHTML=shell('Downloads',`<section class="stats">${stats}</section><nav class="tabs" aria-label="Download filters">${tabs}</nav>${button('After download','after-download','folder','plain')}${button('Sort & filter','library-view','search','plain')}${button(state.selected.size?'Group selected':'Groups','groups','layers','plain')}${state.tab==='queue'?button('Queue storage','queue-storage','folder','plain'):''}${state.tab==='completed'?(state.snapshot.completedIds?.length?button('Clear All','clear-completed',null,'plain'):''):button('Download All','all-download',null,'plain')+button('Pause All','all-pause',null,'plain')}${button('Import TXT','txt-import',null,'plain')}${button('Export TXT','txt-export',null,'plain')}${list}${bulk}${state.tab==='queue'&&rows().some(row=>row.readyToStart)?`<div class="queue-drop-top" data-queue-drop-top><span>${icon('arrow-up')}Drop here to reorder</span>${button('Move to top','bulk-top',null,'primary').replace('<button',state.selected.size?'<button':'<button disabled')}</div>`:''}`);
   $('#app').querySelectorAll('.download-bulk>button:not(.clear-selection)').forEach(control=>{control.setAttribute('aria-label',control.textContent.trim());control.title=control.textContent.trim();});
   const selectAll=$('#select-all'),visible=rows();
   if(selectAll){const count=visible.filter(row=>state.selected.has(row.id)).length;selectAll.checked=visible.length>0&&count===visible.length;selectAll.indeterminate=count>0&&count<visible.length;}
@@ -107,6 +107,9 @@ function recordHistory(row,time) {
 function historyTime(row,now=Date.now()) {
   return row.state==='COMPLETED'&&!row.seeding ? (state.history.get(row.id)?.at(-1)?.time??now) : now;
 }
+function afterResult(row,details=false){
+  return (row.afterMessage&&(details||row.afterMessage!==row.status)?`<small>${escapeText(row.afterMessage)}</small>`:'')+(row.suggestOpen?`<button data-action="suggest-open" data-download="${escapeText(row.id)}">Open on phone</button>`:'');
+}
 function renderDetails() {
   const row=state.snapshot.downloads.find(r=>r.id===state.detail);
   if(!row) {state.detail=null;return renderDownloads();}
@@ -117,7 +120,7 @@ function renderDetails() {
   const transferActions=`${!row.command?'':button(transferLabel(row),pauseAction(row)?'detail-pause':'detail-resume',pauseAction(row)?'pause':'play')}${!row.canCancel?'':button('Cancel','detail-cancel','close','danger')}`;
   const fileActions=`${button('Priority','detail-priority','priority','details-mobile-aux')}${button('Copy link','copy-http-link','link','details-mobile-aux')}${button('Rename','detail-rename','rename')}${button('Verify checksum','verify-checksum','lock')}${button('Open folder','open-download-folder','folder')}${!row.canRefresh?'':button('Refresh link','show-link-refresh','link')}${button('Remove','detail-remove','close','danger')}`;
   const metric=(v,label)=>`<div class="panel"><strong>${v}</strong><small>${label}</small></div>`;
-  $('#app').innerHTML=shell('Download details',`<div class="details-title">${button('','back','back','plain').replace('<button ','<button aria-label="Back to downloads" ')}<h2>${escapeText(row.name)}</h2></div><section class="panel hero http-hero"><div class="http-file-identity">${icon('file')}</div><div class="ring" style="--percent:${percent(row)}"><strong>${percent(row).toFixed(0)}%</strong></div><div class="http-identity"><h2>${escapeText(row.name)}</h2>${row.state==='COMPLETED'?`<span class="completion-badge" role="status">${icon('check-circle')}Completed</span>`:''}<p class="http-source muted">${escapeText(row.technical?.source||'—')}</p><p class="http-destination muted">${escapeText(row.technical?.savePath||'—')}</p><div class="actions details-primary-desktop">${transferActions}${button('Priority','detail-priority','priority')}${button('Copy link','copy-http-link','link')}</div></div><div class="http-mobile-summary"><span>${icon('download')}${size(row.downloaded)} / ${size(row.total)}</span><span>${icon('clock')}${liveRemaining(row)}</span><span class="gold">${icon('speed')}${(row.copySpeed&&!state.offline?escapeText(row.copySpeed):liveSpeed(row.speed,row.id))}</span></div></section><section class="details-metrics http-metrics">${metric(row.copySpeed==null?(row.copySpeed&&!state.offline?escapeText(row.copySpeed):liveSpeed(row.speed,row.id)):'<span data-copy-speed>'+escapeText(row.copySpeed)+'</span>',row.copySpeed==null?'Download speed':'Copy speed')}${metric(size(row.downloaded)+' / '+size(row.total),'Downloaded')}${metric(liveRemaining(row),'Time remaining')}${metric(row.connections,'Connections')}</section><section class="panel http-history"><div class="form-row" style="margin-top:0"><h3>Speed history</h3><span class="muted">${row.state==='COMPLETED'?'Final 60 sec · Completed':`Last 60 sec · ${(row.copySpeed&&!state.offline?escapeText(row.copySpeed):liveSpeed(row.speed,row.id))}`}</span></div><div class="http-chart-body"><div class="http-chart-axis" aria-hidden="true"><span>${speed(peak)}</span><span>${speed(peak/2)}</span><span>0</span></div><svg class="chart" role="img" aria-label="Download speed history" viewBox="0 0 1000 160" preserveAspectRatio="none"><path class="grid" d="M0 20h1000M0 65h1000M0 110h1000M0 150h1000"/>${trace}</svg></div><div class="chart-times"><span>60 sec ago</span><span>${row.state==='COMPLETED'?'Completed':'Now'}</span></div></section><div class="actions details-mobile-transfer">${transferActions}</div><details class="http-technical" ${state.httpTechnicalOpen?.[row.id]??(window.innerWidth>760)?'open':''} data-http-technical="${escapeText(row.id)}"><summary>Technical information<span aria-hidden="true">⌄</span></summary><section class="details-grid http-options"><div class="panel detail-option">${icon('clock')}<div><h3>Schedule</h3><p>${escapeText(row.scheduleSummary)}</p></div>${button('Edit','show-schedule')}</div><div class="panel detail-option">${icon('speed')}<div><h3>Speed limit</h3><p>${row.speedLimit?speed(row.speedLimit):'Unlimited'}</p></div>${button('Edit','show-limit')}</div></section><section class="details-grid"><div class="panel detail-option">${icon('folder')}<div><h3>Destination (on phone)</h3><p>${escapeText(row.technical?.savePath||'—')}</p></div></div><div class="panel"><h3>Technical information</h3><dl class="technical-list">${Object.entries({Host:row.technical?.source,Security:row.technical?.security,Resume:row.technical?.resume}).map(([label,value])=>`<div><dt>${escapeText(label)}</dt><dd>${escapeText(value||'—')}</dd></div>`).join('')}</dl></div><div class="panel"><h3>Request headers</h3><p class="muted">Unavailable</p></div><div class="panel"><h3>Segment breakdown</h3><p class="muted">Unavailable</p></div></section><div class="actions details-file-actions">${fileActions}</div></details>${row.error?`<section class="panel"><p class="error">${escapeText(row.error)}</p></section>`:''}`);
+  $('#app').innerHTML=shell('Download details',`<div class="details-title">${button('','back','back','plain').replace('<button ','<button aria-label="Back to downloads" ')}<h2>${escapeText(row.name)}</h2></div>${afterResult(row,true)}<section class="panel hero http-hero"><div class="http-file-identity">${icon('file')}</div><div class="ring" style="--percent:${percent(row)}"><strong>${percent(row).toFixed(0)}%</strong></div><div class="http-identity"><h2>${escapeText(row.name)}</h2>${row.state==='COMPLETED'?`<span class="completion-badge" role="status">${icon('check-circle')}Completed</span>`:''}<p class="http-source muted">${escapeText(row.technical?.source||'—')}</p><p class="http-destination muted">${escapeText(row.technical?.savePath||'—')}</p><div class="actions details-primary-desktop">${transferActions}${button('Priority','detail-priority','priority')}${button('Copy link','copy-http-link','link')}</div></div><div class="http-mobile-summary"><span>${icon('download')}${size(row.downloaded)} / ${size(row.total)}</span><span>${icon('clock')}${liveRemaining(row)}</span><span class="gold">${icon('speed')}${(row.copySpeed&&!state.offline?escapeText(row.copySpeed):liveSpeed(row.speed,row.id))}</span></div></section><section class="details-metrics http-metrics">${metric(row.copySpeed==null?(row.copySpeed&&!state.offline?escapeText(row.copySpeed):liveSpeed(row.speed,row.id)):'<span data-copy-speed>'+escapeText(row.copySpeed)+'</span>',row.copySpeed==null?'Download speed':'Copy speed')}${metric(size(row.downloaded)+' / '+size(row.total),'Downloaded')}${metric(liveRemaining(row),'Time remaining')}${metric(row.connections,'Connections')}</section><section class="panel http-history"><div class="form-row" style="margin-top:0"><h3>Speed history</h3><span class="muted">${row.state==='COMPLETED'?'Final 60 sec · Completed':`Last 60 sec · ${(row.copySpeed&&!state.offline?escapeText(row.copySpeed):liveSpeed(row.speed,row.id))}`}</span></div><div class="http-chart-body"><div class="http-chart-axis" aria-hidden="true"><span>${speed(peak)}</span><span>${speed(peak/2)}</span><span>0</span></div><svg class="chart" role="img" aria-label="Download speed history" viewBox="0 0 1000 160" preserveAspectRatio="none"><path class="grid" d="M0 20h1000M0 65h1000M0 110h1000M0 150h1000"/>${trace}</svg></div><div class="chart-times"><span>60 sec ago</span><span>${row.state==='COMPLETED'?'Completed':'Now'}</span></div></section><div class="actions details-mobile-transfer">${transferActions}</div><details class="http-technical" ${state.httpTechnicalOpen?.[row.id]??(window.innerWidth>760)?'open':''} data-http-technical="${escapeText(row.id)}"><summary>Technical information<span aria-hidden="true">⌄</span></summary><section class="details-grid http-options"><div class="panel detail-option">${icon('clock')}<div><h3>Schedule</h3><p>${escapeText(row.scheduleSummary)}</p></div>${button('Edit','show-schedule')}</div><div class="panel detail-option">${icon('speed')}<div><h3>Speed limit</h3><p>${row.speedLimit?speed(row.speedLimit):'Unlimited'}</p></div>${button('Edit','show-limit')}</div></section><section class="details-grid"><div class="panel detail-option">${icon('folder')}<div><h3>Destination (on phone)</h3><p>${escapeText(row.technical?.savePath||'—')}</p></div></div><div class="panel"><h3>Technical information</h3><dl class="technical-list">${Object.entries({Host:row.technical?.source,Security:row.technical?.security,Resume:row.technical?.resume}).map(([label,value])=>`<div><dt>${escapeText(label)}</dt><dd>${escapeText(value||'—')}</dd></div>`).join('')}</dl></div><div class="panel"><h3>Request headers</h3><p class="muted">Unavailable</p></div><div class="panel"><h3>Segment breakdown</h3><p class="muted">Unavailable</p></div></section><div class="actions details-file-actions">${fileActions}</div></details>${row.error?`<section class="panel"><p class="error">${escapeText(row.error)}</p></section>`:''}`);
   if(state.verifyingChecksum===row.id){const control=$('[data-action="verify-checksum"]');control.disabled=true;control.textContent='Verifying…';}
 }
 function torrentChart(row) {
@@ -460,10 +463,18 @@ async function loadDestinationFolders(id=null) {
     const listing=await api('folders'+(id?'/'+encodeURIComponent(id):''));
     if(!area.isConnected)return;
     state.destinationListing=listing;
-    area.innerHTML=`<div class="folder-picker-heading">${button('Phone','destination-roots','phone','plain')}${listing.current?button('Up','destination-up','back','plain'):''}<strong>${escapeText(listing.name)}</strong></div>${listing.current?button('Use this folder','destination-current','folder'):''}${listing.folders.map(folder=>`<div class="folder-choice"><button class="plain" data-destination-open="${escapeText(folder.id)}">${icon('folder')}${escapeText(folder.name)}</button><button data-destination-select="${escapeText(folder.id)}">Select</button></div>`).join('')}${listing.truncated?'<p class="muted">First 500 folders shown. Open a folder to browse further.</p>':''}`;
+    area.innerHTML=`<div class="folder-picker-heading">${button('Phone','destination-roots','phone','plain')}${listing.current?button('Up','destination-up','back','plain'):''}<strong>${escapeText(listing.name)}</strong></div>${listing.current?button('Use this folder','destination-current','folder'):''}${listing.current&&$('#after-target')?button('New folder','after-new','folder','plain'):''}${listing.folders.map(folder=>`<div class="folder-choice"><button class="plain" data-destination-open="${escapeText(folder.id)}">${icon('folder')}${escapeText(folder.name)}</button><button data-destination-select="${escapeText(folder.id)}">Select</button></div>`).join('')}${listing.truncated?'<p class="muted">First 500 folders shown. Open a folder to browse further.</p>':''}`;
   } catch(error) {if(area.isConnected){area.innerHTML='';$('#destination-error').textContent=error.message;}}
 }
 function selectDestination(id,name) {
+  const target=$('#after-target');
+  if(target){
+    target.dataset.folder=id;
+    $('#after-label').textContent=name;
+    $('#after-options').hidden=true;
+    $('#destination-error').textContent='';
+    return;
+  }
   state.addDestination={id,name};updateDestination();$('#destination-name').textContent=name;
   $('#destination-folders').hidden=true;$('#destination-error').textContent='';
 }
@@ -1042,6 +1053,70 @@ async function settingsSearch(input){
   output.innerHTML=matches.map(i=>`<button data-action="setting-jump" data-index="${i}">${escapeText(targets[i].querySelector('strong,h3')?.textContent||targets[i].textContent)}</button>`).join('')||'<p>No results</p>';
 }
 async function act(action,control=null) {
+  if(action==='after-download'){
+    const form=await api('downloads/after');
+    const options=form.folders.map(f=>`<button class="plain" data-action="after-option" data-choice="${escapeText(f.id)}" aria-pressed="${f.id===form.destination}">${escapeText(f.label)}</button>`).join('');
+    const current=form.folders.find(f=>f.id===form.destination);
+    showModal('After download',`<button class="destination-summary" id="after-target" data-action="after-browse" data-choice="${escapeText(form.destination)}"><span class="destination-symbol">${icon('folder')}</span><div><span class="destination-caption">Move to</span><strong id="after-label">${escapeText(current?.label)}</strong></div>${icon('chevron-right')}</button>
+      <section id="after-options" hidden><div class="after-presets">${options}</div><div id="destination-folders"></div><p id="destination-error" role="alert"></p></section>
+      <label class="form-row"><span>Suggest opening files</span><input id="after-suggest" type="checkbox" ${form.suggest?'checked':''}></label>`,button('Save settings','after-save',null,'primary'));
+    return;
+  }
+  if(action==='after-browse'){
+    const area=$('#after-options');
+    area.hidden=!area.hidden;
+    if(!area.hidden){
+      area.querySelectorAll('[data-choice]').forEach(e=>e.setAttribute('aria-pressed',String(!control.dataset.folder&&e.dataset.choice===control.dataset.choice)));
+      return loadDestinationFolders();
+    }
+    return;
+  }
+  if(action==='after-option'){
+    const target=$('#after-target');
+    delete target.dataset.folder;
+    target.dataset.choice=control.dataset.choice;
+    $('#after-label').textContent=control.textContent;
+    $('#after-options').hidden=true;
+    return;
+  }
+  if(action==='after-new'){
+    control.outerHTML=`<label>New folder<input id="after-name"></label>${button('Create folder','after-create')}`;
+    $('#after-name').focus();return;
+  }
+  if(action==='after-create'){
+    control.disabled=true;
+    try{
+      const folder=await api('folders/create',{parent:state.destinationListing.current,name:$('#after-name').value});
+      if(control.isConnected)selectDestination(folder.id,folder.name);
+    }catch(error){
+      if(control.isConnected){$('#destination-error').textContent=error.message;control.disabled=false;}
+    }
+    return;
+  }
+  if(action==='after-save'){
+    const target=$('#after-target');
+    const choice=target.dataset.folder?{folder:target.dataset.folder}:{destination:target.dataset.choice};
+    await api('downloads/after',{...choice,suggest:$('#after-suggest').checked});
+    $('#modal').close();return requestView();
+  }
+  if(action==='suggest-open'){
+    const result=await api('files/phone',{id:control.dataset.download,index:'main',action:'open'});
+    return toast(result.message);
+  }
+  if(action==='library-view'){
+    const form=await api('downloads/view');
+    const saved=form.saved.map(name=>`<div><button data-action="library-load" data-name="${escapeText(name)}">${escapeText(name)}</button><button data-action="library-delete" data-name="${escapeText(name)}">Delete</button></div>`).join('');
+    const fields=form.fields.map(f=>`<label>${escapeText(f.label)}<select data-view-field="${escapeText(f.label)}">${f.options.map(v=>`<option ${v===form.values[f.label]?'selected':''}>${escapeText(v)}</option>`).join('')}</select></label>`).join('');
+    showModal('Sort & filter',saved+fields+`<label>Filename contains<input data-view-field="Filename" value="${escapeText(form.values.Filename||'')}"></label><label>Save as (optional)<input id="view-name"></label>`,button('Reset','library-reset')+button('Apply','library-apply',null,'primary'));
+    return;
+  }
+  if(['library-apply','library-load','library-delete','library-reset'].includes(action)){
+    const values=Object.fromEntries([...document.querySelectorAll('[data-view-field]')].map(e=>[e.dataset.viewField,e.value]));
+    await api('downloads/view',{action:action.slice(8),values,name:control.dataset.name||$('#view-name').value});
+    $('#modal').close();
+    if(action==='library-delete')return act('library-view');
+    state.selected.clear();return requestView();
+  }
   if(action==='picker-new'){
     const parent=$('#picker-parent'),tree=$('#group-tree');
     parent.innerHTML=tree.innerHTML;parent.value=tree.value;

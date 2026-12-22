@@ -113,6 +113,20 @@ class WebAppBridge(context: Context) {
             request.method == "POST" && request.path == "/api/archive/preview" -> WebRouter.json(value = library.preview(browser.id, request.body.decodeToString()))
             request.method == "POST" && request.path == "/api/archive/confirm" -> WebRouter.json(value = library.confirm(browser.id, WebRouter.body(request)))
             request.method == "POST" && request.path == "/api/library/bulk" -> WebRouter.json(value = library.bulk(WebRouter.body(request).getString("action")))
+            request.method == "GET" && request.path == "/api/downloads/after" ->
+                WebRouter.json(value = com.espitman.sdm.data.AfterDownload.get(context).form())
+            request.method == "POST" && request.path == "/api/downloads/after" -> {
+                val body = WebRouter.body(request)
+                val store = com.espitman.sdm.data.AfterDownload.get(context)
+                val suggest = body.getBoolean("suggest")
+                WebRouter.json(value = if (body.has("folder"))
+                    store.saveSelection(browser.id, folders, body.getString("folder"), suggest)
+                else store.save(com.espitman.sdm.data.AfterRule(body.getString("destination"), suggest)))
+            }
+            request.method == "GET" && request.path == "/api/downloads/view" ->
+                WebRouter.json(value = com.espitman.sdm.ui.LibraryViews.get(context).form())
+            request.method == "POST" && request.path == "/api/downloads/view" ->
+                WebRouter.json(value = com.espitman.sdm.ui.LibraryViews.get(context).change(WebRouter.body(request)))
             request.method == "GET" && request.path == "/api/state" -> WebRouter.json(value = overview.snapshot())
             request.method == "GET" && request.path == "/api/panel" -> {
                 val status = WebPanelRuntime.status.value

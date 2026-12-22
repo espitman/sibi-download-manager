@@ -93,23 +93,44 @@ import com.espitman.sdm.web.WebPanelRuntime
 @Composable internal fun WebAccessApproval() {
     val requests by WebPanelRuntime.access.requests.collectAsState()
     val request = requests.firstOrNull() ?: return
-    SettingsSheet(SdmIcons.Wifi, "LOCAL NETWORK", "Web panel access", if (request.linksOnly)
-        "Allow this extension to send download links for up to 24 hours? It cannot browse files or change settings."
-    else "A browser on your local network wants full control of SDM.",
-        { WebPanelRuntime.access.deny(request.id) }, true) {
-        Text(request.browser, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp))
-        Text(request.address, color = SdmMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
-        Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f)) { WebPanelButton("Decline", danger = true) { WebPanelRuntime.access.deny(request.id) } }
-            Box(Modifier.weight(1f)) { WebPanelButton("Allow", primary = true) { WebPanelRuntime.access.approve(request.id) } }
+    val decline = { WebPanelRuntime.access.deny(request.id) }
+    key(request.id) {
+        EdgeSheet(visible = true, dismiss = decline) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    if (request.linksOnly) "Allow link sharing?" else "Allow web panel access?",
+                    fontSize = 20.sp, fontWeight = FontWeight.Bold, color = SdmText,
+                )
+                SettingsCard {
+                    ValueRow(SdmIcons.Browser, request.browser, request.address)
+                }
+                Text(
+                    if (request.linksOnly)
+                        "This extension can send download links for up to 24 hours. It can’t browse files or change settings."
+                    else "This browser will have full control of SDM, including your downloads, files and settings.",
+                    fontSize = 14.sp, lineHeight = 20.sp, color = SdmText,
+                )
+                Text(
+                    "Only allow devices you trust. You can revoke access in Settings.",
+                    fontSize = 12.sp, lineHeight = 17.sp, color = SdmMuted,
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    WebPanelButton("Decline", danger = true, modifier = Modifier.weight(1f), onClick = decline)
+                    WebPanelButton("Allow", primary = true, modifier = Modifier.weight(1f)) {
+                        WebPanelRuntime.access.approve(request.id)
+                    }
+                }
+            }
         }
-        Text("Only approve browsers you trust. You can revoke access in Settings.", color = SdmMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 12.dp))
     }
 }
 
-@Composable private fun WebPanelButton(label: String, primary: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
+@Composable private fun WebPanelButton(label: String, primary: Boolean = false, danger: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(color = if (primary) SdmGold else SdmSurface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, if (primary) SdmGold else SdmLine),
-        modifier = Modifier.heightIn(min = 44.dp).clickable(remember { MutableInteractionSource() }, null, onClick = onClick)) {
+        modifier = modifier.heightIn(min = 44.dp).clickable(remember { MutableInteractionSource() }, null, onClick = onClick)) {
         Box(Modifier.padding(horizontal = 15.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
             Text(label, color = if (primary) androidx.compose.ui.graphics.Color(0xFF090909) else if (danger) androidx.compose.ui.graphics.Color(0xFFD98181) else SdmText,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold)

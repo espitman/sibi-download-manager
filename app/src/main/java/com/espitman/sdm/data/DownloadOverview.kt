@@ -10,12 +10,14 @@ import org.json.JSONObject
 
 internal class DownloadOverview(private val context: Context) {
     private val repository = AppRepositories.downloads(context)
+    private val after = AfterDownload.get(context)
     private val speeds = RecentTransferSpeedTracker()
 
     suspend fun snapshot(input: JSONObject? = null): JSONObject {
         val today = com.espitman.sdm.ui.transferredBytesForLocalDayOrZero {
             repository.transferredBytesForLocalDay(System.currentTimeMillis(), java.time.ZoneId.systemDefault())
         }
+        com.espitman.sdm.storage.LibraryAvailability.refresh(context,repository.downloads.value)
         return snapshotData(input, today)
     }
 
@@ -39,12 +41,14 @@ internal class DownloadOverview(private val context: Context) {
             val copyStats = copying[download.id]?.let {
                 com.espitman.sdm.ui.copyDetails(com.espitman.sdm.storage.CopyProgress.measurements.value[download.id], it)
             }
+            val problem = com.espitman.sdm.storage.LibraryAvailability.messages.value[download.id]
             cards += view.card
             JSONObject().put("id", download.id).put("name", download.fileName).put("state", download.state.name)
+                .put("suggestOpen", problem==null && after.suggest(download)).put("afterMessage",problem ?: after.summary(download))
                 .put("readyToStart", view.card.readyToStart)
                 .put("command", view.command ?: JSONObject.NULL).put("commandLabel", view.label)
                 .put("canRefresh", view.canRefresh).put("movable", view.movable).put("canCancel", view.movable)
-                .put("status", if (torrent?.checking == true) "Checking files" else view.status).put("eta", copyStats?.remaining ?: view.eta)
+                .put("status", problem ?: if (torrent?.checking == true) "Checking files" else view.status).put("eta", copyStats?.remaining ?: view.eta)
                 .put("copySpeed", copyStats?.let { if (it.speed == "—") "—" else "${it.speed} ${it.unit}" } ?: JSONObject.NULL)
                 .put("scheduleSummary", scheduleSummary(download.schedule, now))
                 .put("percent", (view.card.progress * 100).toInt())
@@ -74,7 +78,10 @@ internal class DownloadOverview(private val context: Context) {
         val query = input?.optString("query").orEmpty()
         val selected = input?.optJSONArray("selected")
         val ids = if (selected == null) emptySet() else (0 until selected.length()).map { selected.getString(it) }.toSet()
-        val tabs = downloadTabs(records, cards, query)
+        val view = LibraryViews.get(context).current.value
+        val groups = DownloadGroups.get(context).groups.value
+        val filtered = view.cards(records,groups,cards)
+        val tabs = downloadTabs(records, filtered, query)
         val active = cards.filter { it.category == DownloadCategory.Active }.mapTo(hashSetOf()) { it.id }
         val selection = downloadSelectionPresentation(records, ids, retry, now, telemetry.filterValues { it.seeding }.keys)
         val bulk = JSONObject().put("action", selection.action).put("ids", JSONArray(selection.ids))
@@ -86,7 +93,12 @@ internal class DownloadOverview(private val context: Context) {
         val byDownloadId = records.associateBy { it.id }
         val defaultLocation = AppRepositories.saveLocation(context).current().displayLabel
         val panelTabs = JSONArray(DownloadCategory.entries.map { category ->
-            val layout = groupLayout(tabs.ids.getValue(category), tree.rows, records)
+            val idsForTab = tabs.ids.getValue(category)
+            val ordered = if (view.sorted) {
+                val visible = idsForTab.toSet()
+                filtered.map { it.id }.filter { it in visible }
+            } else idsForTab
+            val layout = groupLayout(ordered, if(view.sorted) emptyList() else groups, records)
             JSONObject().put("headers", JSONObject(layout.banners.mapValues { (_, headers) -> JSONArray(headers.map { h ->
                 JSONObject().put("id", h.id).put("name", h.name).put("summary", h.summary).put("ancestors", JSONArray(h.ancestors))
                     .put("progress", h.progress?.let { "$it%" } ?: "—")
@@ -95,7 +107,7 @@ internal class DownloadOverview(private val context: Context) {
         })
         return JSONObject().put("version", 1).put("appVersion", context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.1.0").put("time", now).put("device", android.os.Build.MODEL)
             .put("networkPolicy", if (settings.wifiOnly) "Wi-Fi only" else "Phone network policy applies")
-            .put("tabs", panelTabs).put("selection", bulk).put("query", query)
+            .put("customView", view.custom).put("tabs", panelTabs).put("selection", bulk).put("query", query)
             .put("queueIds", JSONArray(orderedDownloads(records, DownloadCategory.Queued)
                 .filter { com.espitman.sdm.download.DownloadQueuePolicy.readyToStart(it, now) }.map { it.id }))
             .put("stats", JSONObject().put("active", stats.activeCount).put("remaining", stats.remaining)

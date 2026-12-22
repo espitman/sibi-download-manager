@@ -722,3 +722,11 @@ h1,h2,h3,.logo,.stat strong,.ring strong,.torrent-total>strong,.details-metrics 
 #modal [data-settings-page][hidden]{display:none}
 #modal [data-settings-page] .field{display:flex;align-items:center;justify-content:space-between;gap:12px;overflow-wrap:anywhere;padding-block:6px}
 #modal [data-settings-page] :is(select,textarea){max-width:48%;min-width:110px}
+
+#after-target{width:100%;text-align:left;justify-content:flex-start;padding:14px;height:auto;white-space:normal}
+#after-target div{flex:1;overflow-wrap:anywhere}
+.after-presets{display:grid;gap:4px;padding:12px 0}
+.after-presets button{justify-content:flex-start;text-align:left;white-space:normal;height:auto;overflow-wrap:anywhere}
+.after-presets button[aria-pressed=true]{color:var(--gold);background:#d4af3714}
+.after-presets button[aria-pressed=true]::after{content:"✓";margin-inline-start:auto}
+#after-options #destination-folders{margin-bottom:10px}

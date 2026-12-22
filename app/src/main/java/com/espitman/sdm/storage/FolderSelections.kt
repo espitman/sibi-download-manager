@@ -35,7 +35,10 @@ internal class FolderSelections(private val context: Context) {
         val reference = references[id]?.takeIf { it.owner == owner && it.expires > System.currentTimeMillis() }
             ?: throw IllegalArgumentException("Folder selection expired. Choose the folder again")
         reference.expires = System.currentTimeMillis() + 600_000
-        val folder = reference.folder
+        return validate(reference.folder)
+    }
+
+    fun validate(folder: Folder): Folder {
         folder.file?.let { file ->
             val root = AppSpecificDownloadsDirectory.from(context).canonicalFile
             val canonical = file.canonicalFile
@@ -95,7 +98,7 @@ internal class FolderSelections(private val context: Context) {
                 val document = DC.buildDocumentUriUsingTree(uri, DC.getTreeDocumentId(uri))
                 val name = runCatching { context.contentResolver.query(document, arrayOf(DC.Document.COLUMN_DISPLAY_NAME), null, null, null).use { cursor ->
                     if (cursor != null && cursor.moveToFirst()) cursor.getString(0) else null
-                } }.getOrNull() ?: "Selected phone folder"
+                } }.getOrNull() ?: SaveLocationLabels.fromTree(tree,null)
                 roots += Folder(tree = tree, document = document, name = name, root = tree)
             }
             return JSONObject().put("name", "Phone").put("parent", JSONObject.NULL).put("current", JSONObject.NULL)

@@ -485,6 +485,14 @@ private fun FieldTool(label: String, icon: androidx.compose.ui.graphics.vector.I
     }
 }
 
+internal fun grantDownloadFolder(context: android.content.Context, uri: android.net.Uri): String {
+    val resolver = context.contentResolver
+    resolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    val info = DocumentsContractTreeAccess(resolver).inspect(uri.toString())
+    check(info.state == UserTreeState.Writable) { "Could not access this folder" }
+    return SaveLocationLabels.fromTree(uri.toString(), info.displayName)
+}
+
 @Composable
 internal fun FolderChoice(
     selected: String?, label: String, enabled: Boolean, onError: (String) -> Unit,
@@ -514,11 +522,7 @@ internal fun FolderChoice(
                 try {
                     val key = uri.toString()
                     val name = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        val resolver = context.contentResolver
-                        resolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                        val info = DocumentsContractTreeAccess(resolver).inspect(key)
-                        check(info.state == UserTreeState.Writable)
-                        SaveLocationLabels.fromTree(key, info.displayName)
+                        grantDownloadFolder(context, uri)
                     }
                     if (saving) {
                         prefs.edit().putString(key, name).apply()

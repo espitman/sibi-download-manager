@@ -68,9 +68,9 @@ internal fun ArchiveButton(text:String,primary:Boolean,modifier:Modifier=Modifie
     Text(text,color=SdmMuted,fontSize=11.sp,lineHeight=16.sp,modifier=Modifier.padding(top=14.dp).fillMaxWidth()
         .border(1.dp,SdmGold.copy(alpha=.25f),RoundedCornerShape(12.dp)).padding(12.dp))
 }
-@Composable private fun ArchiveField(value:String,onChange:(String)->Unit) {
+@Composable internal fun ArchiveField(value:String, invalid: Boolean = false, onChange:(String)->Unit) {
     BasicTextField(value,onChange,singleLine=true,textStyle=TextStyle(color=SdmText,fontSize=13.sp),cursorBrush=SolidColor(SdmGold),
-        modifier=Modifier.fillMaxWidth().height(44.dp).background(SdmBackground,RoundedCornerShape(12.dp)).border(1.dp,SdmLine,RoundedCornerShape(12.dp)),
+        modifier=Modifier.fillMaxWidth().height(44.dp).background(SdmBackground,RoundedCornerShape(12.dp)).border(1.dp, if (invalid) SdmDanger else SdmLine, RoundedCornerShape(12.dp)),
         decorationBox={ inner->Box(Modifier.padding(horizontal=12.dp),contentAlignment=Alignment.CenterStart) { inner() } })
 }
 @Composable private fun ArchiveFileRow(name:String,subtitle:String?=null,onClick:(()->Unit)?=null) {

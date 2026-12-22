@@ -64,3 +64,20 @@ test('new folder uses the selected tree destination rather than the last expande
  requests[2].resolve({current:'created',folders:[]});await pending;
  assert.equal(vm.runInContext('state.movePicker.selected',c),'created');
 });
+test('after-download folder selection stays in the draft and sends only the phone token on save',async()=>{
+ const {c}=setup();
+ const target={dataset:{choice:'keep'}};
+ const nodes={'#after-target':target,'#after-label':{},'#after-options':{},'#destination-error':{},
+   '#after-suggest':{checked:true},'#modal':{close(){}}};
+ c.document.querySelector=selector=>nodes[selector];
+ const calls=[];
+ c.send=async(path,body)=>calls.push([path,body]);
+ vm.runInContext("api=send;requestView=()=>{};selectDestination('phone-token','Series')",c);
+ assert.equal(nodes['#after-label'].textContent,'Series');
+ assert.equal(calls.length,0);
+ await vm.runInContext("act('after-save')",c);
+ assert.deepEqual(JSON.parse(JSON.stringify(calls)),[['downloads/after',{folder:'phone-token',suggest:true}]]);
+ await vm.runInContext("act('after-option',{dataset:{choice:'keep'},textContent:'Keep in place'})",c);
+ await vm.runInContext("act('after-save')",c);
+ assert.deepEqual(JSON.parse(JSON.stringify(calls[1])),['downloads/after',{destination:'keep',suggest:true}]);
+});

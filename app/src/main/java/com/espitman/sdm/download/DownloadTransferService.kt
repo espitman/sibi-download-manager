@@ -420,6 +420,7 @@ class DownloadTransferService : Service() {
         if (com.espitman.sdm.storage.FolderRenameCoordinator.isPending(applicationContext)) return
         val repository = AppRepositories.downloads(applicationContext)
         val download = repository.get(command.downloadId) ?: return
+        if (download.state == DownloadState.COMPLETED) return
         val effectiveTempFilePath = download.destinationPath?.takeUnless { com.espitman.sdm.storage.DownloadDestinationRef.isContentUri(it) }
             ?.let { com.espitman.sdm.download.DownloadPartFile.forDestination(File(it)).absolutePath } ?: command.tempFilePath
         val downloadId = download.id
@@ -450,6 +451,7 @@ class DownloadTransferService : Service() {
         if (download.isTorrent) {
             com.espitman.sdm.torrent.TorrentTransferEngine(applicationContext).execute(downloadId, repository,
                 pauseRequested = { session.isPauseRequested(downloadId) }, pauseCause = { session.pauseCause(downloadId) })
+            com.espitman.sdm.data.AfterDownload.get(applicationContext).finish(downloadId,repository)
             return
         }
         while (true) {
@@ -465,6 +467,7 @@ class DownloadTransferService : Service() {
                         allowFreshRestartOnResume = false,
                     )
                 }
+                com.espitman.sdm.data.AfterDownload.get(applicationContext).finish(downloadId,repository)
                 return
             } catch (_: OfflineTransferRetryException) {
                 // Keep the visible active state while connectivity is absent. The job remains

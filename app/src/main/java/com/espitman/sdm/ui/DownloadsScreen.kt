@@ -230,6 +230,15 @@ internal fun InteractiveDownloadsScreen(
         onDispose { observation.close() }
     }
     val records by repository.downloads.collectAsState()
+    val availability = com.espitman.sdm.storage.LibraryAvailability
+    val unavailable by availability.messages.collectAsState()
+    val completed = remember(records) { records.filter { it.state == DownloadState.COMPLETED } }
+    LaunchedEffect(completed) {
+        do {
+            availability.refresh(context,completed)
+            delay(8500)
+        } while(completed.isNotEmpty())
+    }
     val speedTracker = remember { RecentTransferSpeedTracker() }
     var nowEpochMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val hasActive = remember(records) {
@@ -285,7 +294,11 @@ internal fun InteractiveDownloadsScreen(
     val retrySettings = retryPreferences.automaticRetry()
     val copyPercentages by com.espitman.sdm.storage.CopyProgress.percentages.collectAsState()
     val torrentStats by com.espitman.sdm.torrent.TorrentRuntime.telemetry.collectAsState()
-    val downloads = orderDownloadCards(visibleDownloadCards(
+    val afterStore = remember { com.espitman.sdm.data.AfterDownload.get(context) }
+    val afterRevision by afterStore.revision.collectAsState()
+    var afterOpen by remember { mutableStateOf(false) }
+    if(afterOpen) AfterSheet(afterStore) { afterOpen=false }
+    val downloads = key(afterRevision) { orderDownloadCards(visibleDownloadCards(
         orderedDownloads(records, uiState.category).map { record ->
             mapDownloadToCard(
                 record,
@@ -294,6 +307,8 @@ internal fun InteractiveDownloadsScreen(
                 retrySettings,
                 copyPercent = copyPercentages[record.id],
             ).let { card ->
+                val message = unavailable[record.id] ?: afterStore.summary(record) ?: if (afterStore.suggest(record)) "Completed · Open in details" else null
+                if (message != null) return@let card.copy(metadataValue=message)
                 val stats = torrentStats[record.id]
                 if (stats == null) card else card.copy(
                     metadataValue = "TORRENT · " + when { stats.checking -> "Checking pieces…"; stats.seeding -> "Seeding · ↑ ${formatBytes(stats.uploadRate.toLong())}/s"; else -> formatBytes(stats.downloadRate.toLong()) + "/s" },
@@ -302,7 +317,7 @@ internal fun InteractiveDownloadsScreen(
             }
         },
         hiddenCompletedIds,
-    ))
+    )) }
     var clearCompletedRequested by remember { mutableStateOf(false) }
     var deletingCompleted by remember { mutableStateOf(false) }
     var overlayClosing by remember { mutableStateOf(false) }
@@ -457,7 +472,12 @@ internal fun InteractiveDownloadsScreen(
     var groupDialog by remember { mutableStateOf<String?>(null) }
     val groupStore = com.espitman.sdm.data.DownloadGroups.get(context)
     val groups by groupStore.groups.collectAsState()
-    var collapsedGroups by remember(uiState.category, uiState.query) { mutableStateOf(emptySet<String>()) }
+    val views = remember { LibraryViews.get(context) }
+    val view by views.current.collectAsState()
+    var viewOpen by remember { mutableStateOf(false) }
+    if(viewOpen) LibrarySheet(views) { viewOpen=false }
+    val filtered = remember(view,downloads,records,groups) { view.cards(records,groups,downloads) }
+    var collapsedGroups by remember(uiState.category, uiState.query, view) { mutableStateOf(emptySet<String>()) }
     groupDialog?.let { id ->
         DownloadGroupsSheet(records, if (id.isEmpty()) selectedIds else emptySet(), id.ifEmpty { null },
             { groupDialog = null; selectedIds = emptySet() }, onToast,
@@ -627,7 +647,7 @@ internal fun InteractiveDownloadsScreen(
                         canPause = downloadsSelectionPauseIds(records, selectedIds, retrySettings).isNotEmpty(),
                         canResume = downloadsSelectionStartQueuedIds(records, selectedIds).isNotEmpty() ||
                             downloadsSelectionResumeOrRetryIds(records, selectedIds).isNotEmpty(),
-                        canReorder = uiState.category != DownloadCategory.Completed && uiState.query.isBlank() &&
+                        canReorder = !view.custom && uiState.category != DownloadCategory.Completed && uiState.query.isBlank() &&
                             downloads.any { it.id in selectedIds && it.category == DownloadCategory.Queued },
                         onReorder = onReorderAction,
                         canRefresh = records.any { it.id in selectedIds && it.publication == null && !it.isTorrent && it.state != DownloadState.COMPLETED },
@@ -697,7 +717,9 @@ internal fun InteractiveDownloadsScreen(
                     } else {
                         DownloadTabs(
                             selected = uiState.category,
-                            counts = downloadTabCounts(downloads),
+                            counts = downloadTabCounts(filtered),
+                            onView = { viewOpen=true },
+                            onAfter = { afterOpen=true },
                             onSelect = {
                                 uiState.category = it
                                 uiState.query = ""
@@ -714,9 +736,10 @@ internal fun InteractiveDownloadsScreen(
                     Spacer(Modifier.height(12.dp))
                 }
             }
-            val visibleDownloads = filterDownloadCards(downloads, uiState.category, uiState.query)
+            val matches = filterDownloadCards(filtered, uiState.category, uiState.query)
+            val visibleDownloads = if (view.sorted) view.cards(records,groups,matches) else matches
             val previewRanks = reorderPreviewIds.withIndex().associate { it.value to it.index }
-            val layout = groupLayout(visibleDownloads.map { it.id }, if (reorderMode) emptyList() else groups, records)
+            val layout = groupLayout(visibleDownloads.map { it.id }, if (reorderMode || view.sorted) emptyList() else groups, records)
             val cardsById = visibleDownloads.associateBy { it.id }
             val renderedDownloads = if (reorderPreviewIds.isEmpty()) layout.ids.filter {
                 !layout.hidden(it, collapsedGroups) || layout.visibleHeaders(it, collapsedGroups).isNotEmpty()
@@ -1293,6 +1316,8 @@ internal fun DownloadTabs(
     onClearCompleted: () -> Unit,
     onImport: () -> Unit,
     onExport: () -> Unit,
+    onAfter: (() -> Unit)? = null,
+    onView: (() -> Unit)? = null,
     onQueueSpace: (() -> Unit)? = null,
     onGroups: (() -> Unit)? = null,
 ) {
@@ -1349,7 +1374,7 @@ internal fun DownloadTabs(
                                     Triple("Pause All", SdmIcons.Pause, onPauseAll),
                                 )
                             }
-                            val storage = listOfNotNull(onGroups?.let { Triple("Download groups", SdmIcons.Layers, it) }, onQueueSpace?.let { Triple("Queue storage", SdmIcons.FolderPlain, it) })
+                            val storage = listOfNotNull(onAfter?.let { Triple("After download", SdmIcons.FolderPlain, it) }, onView?.let { Triple("Sort & filter", SdmIcons.Search, it) }, onGroups?.let { Triple("Download groups", SdmIcons.Layers, it) }, onQueueSpace?.let { Triple("Queue storage", SdmIcons.FolderPlain, it) })
                             (actions + storage + listOf(Triple("Import links", SdmIcons.File, onImport), Triple("Export links", SdmIcons.Share, onExport))).forEach { (label, icon, action) ->
                                 Row(
                                     Modifier.fillMaxWidth().height(48.dp).clickable {
@@ -1797,6 +1822,25 @@ private fun DownloadDetailsScreen(
         Box(Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize().padding(bottom = 67.dp)) {
                 item { DetailsHero(hero) }
+                val after = com.espitman.sdm.data.AfterDownload.get(context)
+                if(download.state==DownloadState.COMPLETED) item {
+                    val revision by after.revision.collectAsState()
+                    key(revision) {
+                        val unavailable by com.espitman.sdm.storage.LibraryAvailability.messages.collectAsState()
+                        val problem = unavailable[download.id]
+                        (problem ?: after.summary(download))?.let { ArchiveNote(it) }
+                        if(problem==null && after.suggest(download)) ArchiveButton("Open file",true,Modifier.fillMaxWidth().padding(horizontal=16.dp)) {
+                            actionScope.launch {
+                                val identity=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    com.espitman.sdm.data.CompletedFiles(context).identity(download,"main")
+                                }
+                                if(identity==null) onToast("File unavailable")
+                                else com.espitman.sdm.storage.CompletedFileShareAccess(context)
+                                    .perform(com.espitman.sdm.storage.CompletedFileAction.Open,identity).message?.let(onToast)
+                            }
+                        }
+                    }
+                }
                 if (download.isTorrent) item {
                     Surface(onClick = { torrentOpen = true }, color = SdmSurface, shape = RoundedCornerShape(13.dp), border = BorderStroke(1.dp, SdmLine), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                         Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
