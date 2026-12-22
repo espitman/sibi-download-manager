@@ -243,7 +243,7 @@ internal fun InteractiveDownloadsScreen(
             emit(rows)
             if (rows.any { it.state == DownloadState.DOWNLOADING }) delay(250L)
         }
-    }.collectAsStateWithLifecycle(repository.downloads.value, minActiveState = Lifecycle.State.RESUMED)
+    }.collectAsStateWithLifecycle(remember(repository) { repository.downloads.value }, minActiveState = Lifecycle.State.RESUMED)
     val availability = com.espitman.sdm.storage.LibraryAvailability
     val unavailable by availability.messages.collectAsState()
     val completed = remember(records) { records.filter { it.state == DownloadState.COMPLETED } }

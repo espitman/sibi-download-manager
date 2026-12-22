@@ -25,7 +25,7 @@ import kotlinx.coroutines.*
 internal fun SiteProfilesSheet(toast: (String) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    remember(context) { SiteProfiles.init(context) }
+    LaunchedEffect(context) { SiteProfiles.init(context) }
     val rules by SiteProfiles.rows.collectAsState()
     val settings by SettingsRepository.get(context).settings.collectAsState()
     var edit by remember { mutableStateOf<SiteProfile?>(null) }
