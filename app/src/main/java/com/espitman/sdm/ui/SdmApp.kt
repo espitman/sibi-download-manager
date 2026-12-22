@@ -11,7 +11,8 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.draw.drawWithContent
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -183,116 +184,127 @@ fun SdmApp(
         color = SdmBackground,
         contentColor = SdmText,
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
-                if (selectedDownloadId == null) {
-                    Crossfade(
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+            val layout = WindowLayout(maxWidth, maxHeight)
+            val rail = layout.compactLandscape && selectedDownloadId == null &&
+                (destination != Destination.Browser || browserHeader?.navigation?.expanded != false)
+            val pageWidth = when {
+                destination == Destination.Browser -> androidx.compose.ui.unit.Dp.Infinity
+                layout.twoPanes && selectedDownloadId != null -> 1200.dp
+                else -> 760.dp
+            }
+            CompositionLocalProvider(LocalWindowLayout provides layout) {
+                Column(Modifier.align(Alignment.TopCenter).padding(start = if (rail) 68.dp else 0.dp)
+                    .widthIn(max = pageWidth).fillMaxSize()) {
+                    if (selectedDownloadId == null) {
+                        Crossfade(
+                            targetState = destination,
+                            modifier = Modifier.fillMaxWidth(),
+                            animationSpec = tween(120),
+                            label = "mainHeaderTransition",
+                        ) { targetDestination ->
+                            when (targetDestination) {
+                                Destination.Downloads, Destination.Add -> DownloadsTopBar(downloadsUiState)
+                                Destination.Browser -> AppHeader(
+                                    "Browser", privateMode = browserHeader?.privateMode == true,
+                                    showSearch = false, showMore = false,
+                                    trailing = {
+                                        browserHeader?.let { BrowserControls(it.count, it.openTabs, it.openMenu) }
+                                    },
+                                )
+                                Destination.Files -> FilesTopBar(
+                                    uiState = filesUiState,
+                                    onToast = { toastMessage = it; toastSequence++ },
+                                )
+                                Destination.Settings -> AppHeader("Settings", showMore = false, onSearch = { toggleSettingsSearch(settingsUiState) })
+                            }
+                        }
+                    }
+                    AnimatedContent(
                         targetState = destination,
-                        modifier = Modifier.fillMaxWidth(),
-                        animationSpec = tween(120),
-                        label = "mainHeaderTransition",
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        transitionSpec = {
+                            fadeIn(tween(110)) togetherWith fadeOut(tween(90))
+                        },
+                        label = "mainBodyTransition",
                     ) { targetDestination ->
-                        when (targetDestination) {
-                            Destination.Downloads, Destination.Add -> DownloadsTopBar(downloadsUiState)
-                            Destination.Browser -> AppHeader(
-                                "Browser", privateMode = browserHeader?.privateMode == true,
-                                showSearch = false, showMore = false,
-                                trailing = {
-                                    browserHeader?.let { BrowserControls(it.count, it.openTabs, it.openMenu) }
-                                },
-                            )
-                            Destination.Files -> FilesTopBar(
-                                uiState = filesUiState,
-                                onToast = { toastMessage = it; toastSequence++ },
-                            )
-                            Destination.Settings -> AppHeader("Settings", showMore = false, onSearch = { toggleSettingsSearch(settingsUiState) })
+                        Box(Modifier.fillMaxSize().background(SdmBackground)) {
+                            when (targetDestination) {
+                                Destination.Downloads, Destination.Add -> downloadsStateHolder.SaveableStateProvider("downloads") { InteractiveDownloadsScreen(
+                                    uiState = downloadsUiState,
+                                    selectedDownloadId = selectedDownloadId,
+                                    showHeader = false,
+                                    onSelectedDownloadIdChange = { selectedDownloadId = it },
+                                    onToast = { toastMessage = it; toastSequence++ },
+                                    onBrowserSignIn = { record ->
+                                        browserRepairTarget = record
+                                        browserSignInUrl = com.espitman.sdm.network.BrowserRequestContextRegistry.get(record.id)?.referer ?: record.url
+                                        selectedDownloadId = null
+                                        destination = Destination.Browser
+                                        toastMessage = "Sign in, then select the download again"; toastSequence++
+                                    },
+                                    onOpenSettings = { selectedDownloadId = null; destination = Destination.Settings },
+                                    onRevealFileInFiles = { downloadId ->
+                                        selectedDownloadId = null
+                                        downloadsUiState.searchOpen = false
+                                        downloadsUiState.menuOpen = false
+                                        prepareFilesReveal(filesUiState, downloadId)
+                                        destination = Destination.Files
+                                    },
+                                ) }
+                                Destination.Browser -> BrowserScreen(
+                                    onHeaderChange = { browserHeader = it },
+                                    requestedUrl = browserSignInUrl,
+                                    onDownloadRequested = { request ->
+                                        if (browserRepairTarget != null) browserRepairRequest = request
+                                        else if (request.url.startsWith("magnet:", true) || request.mimeType == "application/x-bittorrent" || android.net.Uri.parse(request.url).path?.endsWith(".torrent", true) == true) { browserDownloadRequest = request; torrentLink = request.url; showAddDownload = false }
+                                        else { browserDownloadRequest = request; showAddDownload = true }
+                                    },
+                                    onOpenDownloads = { destination = Destination.Downloads },
+                                    onToast = { toastMessage = it; toastSequence++ },
+                                )
+                                Destination.Files -> FilesScreen(
+                                    uiState = filesUiState,
+                                    showHeader = false,
+                                    onToast = { toastMessage = it; toastSequence++ },
+                                )
+                                Destination.Settings -> SettingsScreen(
+                                    showHeader = false,
+                                    uiState = settingsUiState,
+                                    onRestartTutorial = { updateTutorial(com.espitman.sdm.ui.tutorial.TourState()) },
+                                ) { toastMessage = it; toastSequence++ }
+                            }
                         }
                     }
                 }
-                AnimatedContent(
-                    targetState = destination,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    transitionSpec = {
-                        fadeIn(tween(110)) togetherWith fadeOut(tween(90))
-                    },
-                    label = "mainBodyTransition",
-                ) { targetDestination ->
-                    Box(Modifier.fillMaxSize().background(SdmBackground)) {
-                        when (targetDestination) {
-                            Destination.Downloads, Destination.Add -> downloadsStateHolder.SaveableStateProvider("downloads") { InteractiveDownloadsScreen(
-                                uiState = downloadsUiState,
-                                selectedDownloadId = selectedDownloadId,
-                                showHeader = false,
-                                onSelectedDownloadIdChange = { selectedDownloadId = it },
-                                onToast = { toastMessage = it; toastSequence++ },
-                                onBrowserSignIn = { record ->
-                                    browserRepairTarget = record
-                                    browserSignInUrl = com.espitman.sdm.network.BrowserRequestContextRegistry.get(record.id)?.referer ?: record.url
-                                    selectedDownloadId = null
-                                    destination = Destination.Browser
-                                    toastMessage = "Sign in, then select the download again"; toastSequence++
-                                },
-                                onOpenSettings = { selectedDownloadId = null; destination = Destination.Settings },
-                                onRevealFileInFiles = { downloadId ->
-                                    selectedDownloadId = null
-                                    downloadsUiState.searchOpen = false
-                                    downloadsUiState.menuOpen = false
-                                    prepareFilesReveal(filesUiState, downloadId)
-                                    destination = Destination.Files
-                                },
-                            ) }
-                            Destination.Browser -> BrowserScreen(
-                                onHeaderChange = { browserHeader = it },
-                                requestedUrl = browserSignInUrl,
-                                onDownloadRequested = { request ->
-                                    if (browserRepairTarget != null) browserRepairRequest = request
-                                    else if (request.url.startsWith("magnet:", true) || request.mimeType == "application/x-bittorrent" || android.net.Uri.parse(request.url).path?.endsWith(".torrent", true) == true) { browserDownloadRequest = request; torrentLink = request.url; showAddDownload = false }
-                                    else { browserDownloadRequest = request; showAddDownload = true }
-                                },
-                                onOpenDownloads = { destination = Destination.Downloads },
-                                onToast = { toastMessage = it; toastSequence++ },
-                            )
-                            Destination.Files -> FilesScreen(
-                                uiState = filesUiState,
-                                showHeader = false,
-                                onToast = { toastMessage = it; toastSequence++ },
-                            )
-                            Destination.Settings -> SettingsScreen(
-                                showHeader = false,
-                                uiState = settingsUiState,
-                                onRestartTutorial = { updateTutorial(com.espitman.sdm.ui.tutorial.TourState()) },
-                            ) { toastMessage = it; toastSequence++ }
-                        }
-                    }
+                if (selectedDownloadId == null) {
+                    BottomNavigation(
+                        selected = destination,
+                        browserNavigation = browserHeader?.navigation?.takeIf { destination == Destination.Browser },
+                        onSelect = {
+                            if (it == Destination.Add) showAddDownload = true
+                            else {
+                                selectedDownloadId = null
+                                downloadsUiState.searchOpen = false
+                                downloadsUiState.menuOpen = false
+                                if (it != Destination.Files) filesUiState.searchOpen = false
+                                destination = it
+                            }
+                        },
+                        modifier = if (rail) Modifier.align(Alignment.CenterStart) else Modifier.align(Alignment.BottomCenter).widthIn(max = 520.dp),
+                    )
                 }
-            }
-            if (selectedDownloadId == null) {
-                BottomNavigation(
-                    selected = destination,
-                    browserNavigation = browserHeader?.navigation?.takeIf { destination == Destination.Browser },
-                    onSelect = {
-                        if (it == Destination.Add) showAddDownload = true
-                        else {
-                            selectedDownloadId = null
-                            downloadsUiState.searchOpen = false
-                            downloadsUiState.menuOpen = false
-                            if (it != Destination.Files) filesUiState.searchOpen = false
-                            destination = it
-                        }
-                    },
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-            }
-            AnimatedVisibility(
-                visible = toastVisible,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 118.dp),
-                enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { 18 },
-                exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { 18 },
-            ) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).background(sdmColor(0xFF20211F, 0xFFFFFFFF), RoundedCornerShape(14.dp)).border(1.dp, Color(0xFFD4AF37).copy(alpha = .35f), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(24.dp).background(Color(0xFF373117), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) { Text("✓", color = SdmGoldHigh, fontWeight = FontWeight.Black) }
-                    Spacer(Modifier.width(10.dp))
-                    Text(toastMessage, fontSize = 12.sp, lineHeight = 16.2.sp)
+                AnimatedVisibility(
+                    visible = toastVisible,
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = if (rail) 12.dp else 118.dp),
+                    enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { 18 },
+                    exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { 18 },
+                ) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).background(sdmColor(0xFF20211F, 0xFFFFFFFF), RoundedCornerShape(14.dp)).border(1.dp, Color(0xFFD4AF37).copy(alpha = .35f), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(24.dp).background(Color(0xFF373117), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) { Text("✓", color = SdmGoldHigh, fontWeight = FontWeight.Black) }
+                        Spacer(Modifier.width(10.dp))
+                        Text(toastMessage, fontSize = 12.sp, lineHeight = 16.2.sp)
+                    }
                 }
             }
         }
@@ -345,7 +357,7 @@ internal fun appHeaderActions(
     AppHeaderActions(search = showSearch, more = showMore, sort = showSort, privateBadge = false)
 }
 
-internal val AppHeaderHeight = 63.dp
+internal val AppHeaderHeight @Composable get() = if (LocalWindowLayout.current.compactLandscape) 48.dp else 63.dp
 
 @Composable
 internal fun AppHeader(
@@ -428,6 +440,25 @@ internal fun BottomNavigation(
     browserNavigation: BrowserNavigationState? = null,
 ) {
     val collapsed = browserNavigation?.expanded == false
+    if (LocalWindowLayout.current.compactLandscape && !collapsed) {
+        Column(
+            modifier.statusBarsPadding().navigationBarsPadding().padding(6.dp)
+                .width(56.dp).heightIn(max = 320.dp).fillMaxHeight()
+                .clip(RoundedCornerShape(22.dp)).background(SdmSurface)
+                .border(1.dp, SdmGold.copy(alpha = .32f), RoundedCornerShape(22.dp)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Destination.entries.forEach { item ->
+                Box(Modifier.weight(1f).fillMaxWidth().clickable { onSelect(item) }, contentAlignment = Alignment.Center) {
+                    val add = item == Destination.Add
+                    if (add) Box(Modifier.size(40.dp).background(SdmGold, CircleShape))
+                    Icon(item.icon, item.label, Modifier.size(23.dp),
+                        tint = if (add) Color.Black else if (item == selected) SdmGoldHigh else SdmMuted)
+                }
+            }
+        }
+        return
+    }
     val expansion by animateFloatAsState(
         targetValue = if (collapsed) 0f else 1f,
         animationSpec = tween(240),

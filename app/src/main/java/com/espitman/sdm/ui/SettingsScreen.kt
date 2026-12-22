@@ -307,7 +307,7 @@ internal fun SettingsSheet(icon: ImageVector, eyebrow: String, title: String, de
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         DisableDialogWindowDim()
         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().background(sdmSheetScrim(motion.scrim)).clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss).padding(start = 16.dp, end = 16.dp, bottom = designOverlayBottomInset()), contentAlignment = Alignment.BottomCenter) {
-            Surface(Modifier.fillMaxWidth().widthIn(max = 560.dp).onSizeChanged { panelHeight = it.height }.sdmSheetPanel(motion, panelHeight, extraTravel).clickable(remember { MutableInteractionSource() }, null) {}, color = sdmColor(0xFF17181A, 0xFFFFFFFF), contentColor = SdmText, shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, Color(0xFFD4AF37).copy(alpha = .35f)), shadowElevation = 18.dp) {
+            Surface(Modifier.widthIn(max = 560.dp).fillMaxWidth().onSizeChanged { panelHeight = it.height }.sdmSheetPanel(motion, panelHeight, extraTravel).clickable(remember { MutableInteractionSource() }, null) {}, color = sdmColor(0xFF17181A, 0xFFFFFFFF), contentColor = SdmText, shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, Color(0xFFD4AF37).copy(alpha = .35f)), shadowElevation = 18.dp) {
                 Column(Modifier.padding(17.dp)) {
                     Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp).size(width = 42.dp, height = 4.dp).background(Color(0xFF514F48), CircleShape))
                     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -376,7 +376,7 @@ private fun ResetDialog(visible: Boolean, onDismiss: () -> Unit, onReset: () -> 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         DisableDialogWindowDim()
         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().background(sdmSheetScrim(motion.scrim)).clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss).padding(start = 16.dp, end = 16.dp, bottom = designOverlayBottomInset()), contentAlignment = Alignment.BottomCenter) {
-            Surface(Modifier.fillMaxWidth().widthIn(max = 560.dp).onSizeChanged { panelHeight = it.height }.sdmSheetPanel(motion, panelHeight, extraTravel).clickable(remember { MutableInteractionSource() }, null) {}, color = sdmColor(0xFF17181A, 0xFFFFFFFF), contentColor = SdmText, shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, SdmLine)) {
+            Surface(Modifier.widthIn(max = 560.dp).fillMaxWidth().onSizeChanged { panelHeight = it.height }.sdmSheetPanel(motion, panelHeight, extraTravel).clickable(remember { MutableInteractionSource() }, null) {}, color = sdmColor(0xFF17181A, 0xFFFFFFFF), contentColor = SdmText, shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, SdmLine)) {
                 Column(Modifier.padding(21.dp)) {
                     Text("Reset all settings?", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text("This restores SDM defaults. Your downloads and saved files will not be removed.", color = SdmMuted, fontSize = 13.sp, lineHeight = 19.5.sp, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp).fillMaxWidth(.94f))

@@ -730,3 +730,23 @@ h1,h2,h3,.logo,.stat strong,.ring strong,.torrent-total>strong,.details-metrics 
 .after-presets button[aria-pressed=true]{color:var(--gold);background:#d4af3714}
 .after-presets button[aria-pressed=true]::after{content:"✓";margin-inline-start:auto}
 #after-options #destination-folders{margin-bottom:10px}
+
+/* Keep controls reachable in short and tiled windows. */
+dialog { max-height: calc(100dvh - 32px); }
+@media (min-width: 761px) and (max-width: 1049px) {
+  .workspace { padding: 16px; }
+  .topbar { flex-wrap: wrap; gap: 10px; }
+  .stats { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+}
+@media (max-height: 479px) {
+  .sidebar { overflow-y: auto; padding-block: 10px; }
+  .sidebar nav { margin-top: 12px; gap: 4px; }
+  .workspace { padding-top: 10px; }
+  .topbar, .downloads-page > .stats { margin-bottom: 12px; }
+  .downloads-page > .stats { display: flex; overflow-x: auto; gap: 8px; }
+  .downloads-page > .stats .stat { flex: 1 0 max-content; padding: 10px; gap: 8px; }
+  .stat strong { font-size: 18px; }
+  dialog { max-height: calc(100dvh - 16px); padding-block: 14px; }
+  dialog header { margin-bottom: 12px; }
+  dialog footer { margin-top: 12px; }
+}

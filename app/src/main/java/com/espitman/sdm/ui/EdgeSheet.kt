@@ -56,7 +56,7 @@ internal fun EdgeSheet(visible: Boolean, dismiss: () -> Unit, fixed: Boolean = f
         Box(Modifier.fillMaxSize().background(sdmSheetScrim(motion.scrim))
             .clickable(remember { MutableInteractionSource() }, null, enabled = canDismiss, onClick = dismiss)
             .statusBarsPadding().imePadding().padding(top = 12.dp), contentAlignment = Alignment.BottomCenter) {
-            Surface(Modifier.fillMaxWidth().graphicsLayer {
+            Surface(Modifier.widthIn(max = 560.dp).fillMaxWidth().graphicsLayer {
                 val offset = if (dragging || !visible) distance else settled.coerceAtLeast(0f)
                 translationY = (size.height + 24.dp.toPx()) * (1f - motion.travel) + offset * motion.travel
                 alpha = .72f + .28f * motion.opacity

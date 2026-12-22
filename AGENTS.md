@@ -24,6 +24,8 @@
 
 ## Design fidelity is mandatory
 
+- Keep the Android app and web panel UI English-only. Preserve user-entered text and file names in any language.
+
 - Use the live Android Settings tab as the visual standard for all new and changed app UI unless the user explicitly specifies otherwise. Preserve approved layouts and navigation. For shared visual styles, Settings takes precedence over conflicting mockups and prototype values.
 - Reuse the Settings components and theme tokens for typography, colors, icons, switches, cards, dividers, spacing, corner radii, states and actions. Extract shared components where needed. Do not fork styles or hardcode substitutes. Compare the result against Settings on the same device, theme and font scale.
 

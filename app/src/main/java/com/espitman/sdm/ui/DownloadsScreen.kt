@@ -505,86 +505,95 @@ internal fun InteractiveDownloadsScreen(
     BackHandler(uiState.searchOpen) { uiState.searchOpen = false }
 
     val selectedRecord = resolveSelectedDownload(records, selectedDownloadId)
+    val split = LocalWindowLayout.current.twoPanes && selectedRecord != null
     if (selectedDownloadId != null) {
         if (selectedRecord != null) {
-            DownloadDetailsScreen(
-                download = selectedRecord,
-                onBrowserSignIn = { onBrowserSignIn(selectedRecord) },
-                nowEpochMillis = nowEpochMillis,
-                priorityActive = DownloadPriorityMutation.isHigh(selectedRecord.priority),
-                actionScope = overlayScope,
-                onBack = { onSelectedDownloadIdChange(null) },
-                onToast = onToast,
-                onRename = { fileName ->
-                    DownloadRenameCoordinator.rename(
-                        downloadId = selectedRecord.id,
-                        rawFilename = fileName,
-                        repository = repository,
-                        clock = Clock.SystemClock,
-                        contentDocuments = DocumentsContractContentDocuments(context),
-                    )
-                },
-                onSchedule = { schedule ->
-                    val updated = repository.updateSchedule(
-                        selectedRecord.id, schedule, System.currentTimeMillis(),
-                    )
-                    if (updated != null) AppRepositories.scheduleCoordinator(context).apply()
-                    updated != null
-                },
-                onMoveToTop = {
-                    overlayScope.launch {
-                        val after = repository.moveToTop(
-                            selectedRecord.id,
-                            System.currentTimeMillis(),
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+                Box(Modifier.fillMaxWidth(if (split) .52f else 1f).fillMaxHeight()) {
+                    key(selectedRecord.id) {
+                        DownloadDetailsScreen(
+                            download = selectedRecord,
+                            onBrowserSignIn = { onBrowserSignIn(selectedRecord) },
+                            nowEpochMillis = nowEpochMillis,
+                            priorityActive = DownloadPriorityMutation.isHigh(selectedRecord.priority),
+                            actionScope = overlayScope,
+                            onBack = { onSelectedDownloadIdChange(null) },
+                            onToast = onToast,
+                            onRename = { fileName ->
+                                DownloadRenameCoordinator.rename(
+                                    downloadId = selectedRecord.id,
+                                    rawFilename = fileName,
+                                    repository = repository,
+                                    clock = Clock.SystemClock,
+                                    contentDocuments = DocumentsContractContentDocuments(context),
+                                )
+                            },
+                            onSchedule = { schedule ->
+                                val updated = repository.updateSchedule(
+                                    selectedRecord.id, schedule, System.currentTimeMillis(),
+                                )
+                                if (updated != null) AppRepositories.scheduleCoordinator(context).apply()
+                                updated != null
+                            },
+                            onMoveToTop = {
+                                overlayScope.launch {
+                                    val after = repository.moveToTop(
+                                        selectedRecord.id,
+                                        System.currentTimeMillis(),
+                                    )
+                                    AppRepositories.queueScheduler(context).schedule()
+                                    onToast(moveToTopActionMessage(selectedRecord, after))
+                                }
+                            },
+                            onPause = {
+                                dispatchTransferCardAction(
+                                    action = availableTransferAction(selectedRecord, retrySettings, nowEpochMillis, torrentStats[selectedRecord.id]?.seeding == true),
+                                    start = {
+                                        if (selectedRecord.schedule?.isOpen(System.currentTimeMillis()) == false) {
+                                            onToast("Waiting for scheduled time")
+                                            return@dispatchTransferCardAction
+                                        }
+                                        if (!allowedNetworkOrNotice()) return@dispatchTransferCardAction
+                                        overlayScope.launch {
+                                            AppRepositories.queueScheduler(context).startQueued(selectedRecord.id)
+                                        }
+                                    },
+                                    pause = {
+                                        pauseWithFeedback(selectedRecord.id)
+                                    },
+                                    resumeOrRetry = { resumeOrShowNetworkNotice(selectedRecord.id) },
+                                )
+                            },
+                            onCancel = {
+                                DownloadTransferService.cancelTransfer(context, selectedRecord.id)
+                            },
+                            onPriority = {
+                                val previousPriority = selectedRecord.priority
+                                overlayScope.launch {
+                                    val updated = AppRepositories.queueScheduler(context).togglePriority(selectedRecord.id)
+                                        ?: return@launch
+                                    if (updated.priority != previousPriority) {
+                                        onToast(priorityToggleToast(DownloadPriorityMutation.isHigh(updated.priority)))
+                                    }
+                                }
+                            },
+                            onRevealFileInFiles = onRevealFileInFiles,
                         )
-                        AppRepositories.queueScheduler(context).schedule()
-                        onToast(moveToTopActionMessage(selectedRecord, after))
                     }
-                },
-                onPause = {
-                    dispatchTransferCardAction(
-                        action = availableTransferAction(selectedRecord, retrySettings, nowEpochMillis, torrentStats[selectedRecord.id]?.seeding == true),
-                        start = {
-                            if (selectedRecord.schedule?.isOpen(System.currentTimeMillis()) == false) {
-                                onToast("Waiting for scheduled time")
-                                return@dispatchTransferCardAction
-                            }
-                            if (!allowedNetworkOrNotice()) return@dispatchTransferCardAction
-                            overlayScope.launch {
-                                AppRepositories.queueScheduler(context).startQueued(selectedRecord.id)
-                            }
-                        },
-                        pause = {
-                            pauseWithFeedback(selectedRecord.id)
-                        },
-                        resumeOrRetry = { resumeOrShowNetworkNotice(selectedRecord.id) },
-                    )
-                },
-                onCancel = {
-                    DownloadTransferService.cancelTransfer(context, selectedRecord.id)
-                },
-                onPriority = {
-                    val previousPriority = selectedRecord.priority
-                    overlayScope.launch {
-                        val updated = AppRepositories.queueScheduler(context).togglePriority(selectedRecord.id)
-                            ?: return@launch
-                        if (updated.priority != previousPriority) {
-                            onToast(priorityToggleToast(DownloadPriorityMutation.isHigh(updated.priority)))
-                        }
-                    }
-                },
-                onRevealFileInFiles = onRevealFileInFiles,
+                }
+            }
+        }
+        if (!split) {
+            if (networkNoticeOpen) SdmNoticeDialog(
+                title = "No internet connection",
+                message = "This download remains paused. Reconnect to the internet, or use Wi-Fi if Wi-Fi only is enabled, then tap Resume.",
+                onDismiss = { networkNoticeOpen = false },
             )
+            actionNotice?.let { (title, message) ->
+                SdmNoticeDialog(title, message) { actionNotice = null }
+            }
+            return
         }
-        if (networkNoticeOpen) SdmNoticeDialog(
-            title = "No internet connection",
-            message = "This download remains paused. Reconnect to the internet, or use Wi-Fi if Wi-Fi only is enabled, then tap Resume.",
-            onDismiss = { networkNoticeOpen = false },
-        )
-        actionNotice?.let { (title, message) ->
-            SdmNoticeDialog(title, message) { actionNotice = null }
-        }
-        return
     }
 
     BackHandler(selectionMode) {
@@ -622,8 +631,8 @@ internal fun InteractiveDownloadsScreen(
         if (downloads.any { it.category == DownloadCategory.Completed }) clearCompletedRequested = true
     }
 
-    Column(Modifier.fillMaxSize().background(SdmBackground)) {
-        if (showHeader) DownloadsTopBar(uiState)
+    Column(Modifier.fillMaxWidth(if (split) .48f else 1f).fillMaxHeight().background(SdmBackground)) {
+        if (showHeader || split) DownloadsTopBar(uiState)
         LazyColumn(
             state = downloadsListState,
             modifier = Modifier.fillMaxSize(),
@@ -1192,6 +1201,17 @@ internal fun DownloadStatusCard(
     connectionsPerDownload: Int,
 ) {
     val values = downloadStatusCardValues(records, downloadedTodayBytes, recentBytesPerSecond, connectionsPerDownload)
+    if (LocalWindowLayout.current.compactLandscape) {
+        Surface(color = SdmSurface, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, SdmGold.copy(alpha = .34f))) {
+            Row(Modifier.fillMaxWidth().padding(12.dp)) {
+                DownloadStat("${values.speedValue} ${values.speedUnit}", "${values.activeCount} active", Modifier.weight(1f))
+                DownloadStat(values.downloadedToday, "Downloaded today", Modifier.weight(1f))
+                DownloadStat(values.remaining, "Remaining", Modifier.weight(1f))
+                DownloadStat(values.connections, "Connections", Modifier.weight(1f))
+            }
+        }
+        return
+    }
     Surface(color = SdmSurface, shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, SdmGold.copy(alpha = .34f)), modifier = Modifier.fillMaxWidth()) {
         Box {
             Text("SDM", color = SdmGold.copy(alpha = .055f), fontSize = 86.sp, lineHeight = 86.sp, letterSpacing = (-6.8).sp, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 12.dp))
@@ -1601,7 +1621,7 @@ private fun HomeSheet(icon: ImageVector, eyebrow: String, title: String, descrip
         DisableDialogWindowDim()
         Box(Modifier.fillMaxSize().statusBarsPadding().background(sdmSheetScrim(motion.scrim)).clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss)) {
             Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = designOverlayBottomInset()), contentAlignment = Alignment.BottomCenter) {
-                Surface(Modifier.fillMaxWidth().widthIn(max = 560.dp).onSizeChanged { panelHeight = it.height }.sdmSheetPanel(motion, panelHeight, extraTravel).clickable(remember { MutableInteractionSource() }, null) {}, color = sdmColor(0xFF17181A, 0xFFFFFFFF), contentColor = SdmText, shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, SdmGold.copy(alpha = .35f)), shadowElevation = 18.dp) {
+                Surface(Modifier.widthIn(max = 560.dp).fillMaxWidth().onSizeChanged { panelHeight = it.height }.sdmSheetPanel(motion, panelHeight, extraTravel).clickable(remember { MutableInteractionSource() }, null) {}, color = sdmColor(0xFF17181A, 0xFFFFFFFF), contentColor = SdmText, shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, SdmGold.copy(alpha = .35f)), shadowElevation = 18.dp) {
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(17.dp)) {
                         Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp).size(width = 42.dp, height = 4.dp).background(sdmColor(0xFF514F48, 0xFFB8B2A7), CircleShape))
                         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
