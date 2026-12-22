@@ -45,13 +45,15 @@ test('Torrent settings render phone choices and forward unmodified input to Andr
  vm.runInContext(`
  state.detail='abc';
  state.torrentDetails.set('abc',{generation:2,controls:[
- {key:'file-1',label:'<movie>',options:['Low','High'],value:'High'},
- {key:'peers',label:'Maximum peer connections',value:'200'}]});
+ {tab:'Files',key:'file-1',label:'<movie>',options:['Low','High'],value:'High'},
+ {tab:'Advanced',key:'peers',label:'Maximum peer connections',value:'200'}]});
  loadTorrentDetails=async()=>{};
  showModal=(title,body)=>{globalThis.body=body;};
  api=async(path,draft)=>calls.push({path,draft});
  `,c);
  await vm.runInContext("act('torrent-config')",c);
+ assert.match(c.body,/data-torrent-config-page="1"/);
+ assert.doesNotMatch(c.body,/data-((settings|torrent)-)?tab=/);
  assert.match(c.body,/&lt;movie&gt;/);
  assert.match(c.body,/option selected>High/);
  assert.doesNotMatch(c.body,/Normal/);

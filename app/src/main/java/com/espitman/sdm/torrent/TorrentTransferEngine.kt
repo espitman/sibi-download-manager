@@ -32,20 +32,31 @@ data class TorrentTracker(val url: String, val verified: Boolean)
 object TorrentRuntime {
     private var session: SessionManager? = null
     private var users = 0
+    private var privateUsers = 0
     private val state = MutableStateFlow<Map<String, TorrentTelemetry>>(emptyMap())
     val telemetry: StateFlow<Map<String, TorrentTelemetry>> = state
     @Synchronized internal fun configure(config: TorrentNetwork) {
         session?.applySettings(TorrentSessionSettings.settings(config))
     }
-    @Synchronized internal fun acquire(context: Context): SessionManager {
+    @Synchronized internal fun acquire(context: Context, privateTorrent: Boolean): SessionManager {
         val manager = session ?: SessionManager().also {
-            it.start(SessionParams(TorrentSessionSettings.create(TorrentSessionSettings.network(context)))); TorrentSessionSettings.applyRateClassToAllPeers(it); session = it
+            val settings = TorrentSessionSettings.create(TorrentSessionSettings.network(context))
+            if (privateTorrent) TorrentSessionSettings.incoming(false, settings)
+            it.start(SessionParams(settings))
+            TorrentSessionSettings.applyRateClassToAllPeers(it)
+            session = it
+        }
+        // The shared session owns the global connection and bandwidth budgets.
+        if (privateTorrent) {
+            if (users > 0 && privateUsers == 0) manager.applySettings(TorrentSessionSettings.incoming(false))
+            privateUsers++
         }
         users++
         return manager
     }
-    @Synchronized internal fun release(id: String) {
+    @Synchronized internal fun release(id: String, privateTorrent: Boolean) {
         state.value = state.value - id
+        if (privateTorrent && --privateUsers == 0 && users > 1) session?.applySettings(TorrentSessionSettings.incoming(true))
         if (--users == 0) { session?.stop(); session = null }
     }
     @Synchronized internal fun update(id: String, telemetry: TorrentTelemetry) { state.value = state.value + (id to telemetry) }
@@ -57,6 +68,7 @@ class TorrentTransferEngine(private val context: Context, private val capacity: 
         val initial = repository.get(id) ?: return@withContext
         val store = TorrentStore(context)
         var manager: SessionManager? = null
+        var privateTorrent = false
         var handle: TorrentHandle? = null
         var listener: AlertListener? = null
         val resumeSignal = AtomicReference(CountDownLatch(0))
@@ -98,7 +110,8 @@ class TorrentTransferEngine(private val context: Context, private val capacity: 
                 }
             }
             val priorities = filePriorities()
-            val session = TorrentRuntime.acquire(context).also { manager = it }
+            privateTorrent = info.isPrivate
+            val session = TorrentRuntime.acquire(context, privateTorrent).also { manager = it }
             val resumeFile = File(store.directory(id), "resume.data")
             val restrictions = TorrentFlags.DISABLE_DHT.or_(TorrentFlags.DISABLE_PEX).or_(TorrentFlags.DISABLE_LSD)
             val flags = if (info.isPrivate) TorrentFlags.PAUSED.or_(restrictions) else TorrentFlags.PAUSED
@@ -265,7 +278,7 @@ class TorrentTransferEngine(private val context: Context, private val capacity: 
                 listener?.let { runCatching { manager?.removeListener(it) } }
                 if (verifiedFiles.isNotEmpty()) runCatching { store.saveProgress(id, TorrentProgressCheckpoint(verified,
                     TorrentRuntime.telemetry.value[id]?.uploaded ?: 0L, verifiedFiles)) }
-                if (manager != null) TorrentRuntime.release(id)
+                if (manager != null) TorrentRuntime.release(id, privateTorrent)
                 val final = repository.get(id)
                 if (final?.state == DownloadState.COMPLETED && com.espitman.sdm.storage.DownloadDestinationRef.isContentUri(final.destinationPath.orEmpty()))
                     runCatching { store.cleanupWorkingFiles(id) }

@@ -2,16 +2,31 @@
 
 The phone owns file choice, playback, limits, tracker validation and network policy. Open Download details → Torrent info → Torrent settings on the phone or Torrent details → Overview → Torrent settings in the web panel. The two network controls affect all torrents. Other options apply to the selected job. A zero sharing limit disables that limit. Upload totals include data sent before completion. Encryption policy applies to new connections.
 
-## Local verification · 2026-12-22
+## Connected Android and Chrome · 2026-12-22
 
-| Task | Evidence | Still to check on Android |
-|---|---|---|
-| F054 | Legacy defaults and priority round trip tested. Native file priority changed from 7 to 1 after a real transfer. | Live multi-file changes, reopening and synchronization with the panel. |
-| F055 | Preview reader stopped at the verified piece boundary and returned the expected bytes. Tested closing playback and switching sequential mode off. | Actual decoding, seeking and interruptions on both clients. The fixture uses synthetic bytes, not playable video. |
-| F056 | Inclusive thresholds and invalid inputs tested. The native handle reported the requested 32 KiB/s limit. | Measure actual upload throughput and stop conditions across pause and resume. |
-| F057 | Recheck preserved all bytes of three downloaded samples. Unit tests cover selection and tracker input. | Change a running transfer, replace a live public tracker and recheck damaged data. Private tracker editing is unavailable. |
-| F058 | See matrix below. | Repeat with the Android native binary. |
-| F059 | All three encryption policies and the peer limit mapped to native settings. All three discovery-disable flags were present on a private transfer. | Exercise actual encrypted and plaintext peers, connection counts, public discovery and private isolation. |
+Chrome used the web panel served by the release APK on a physical phone. Local HTTP and BitTorrent peers served generated fixtures. All three configuration tabs were exercised through Chrome after isolating their click targets from other navigation.
+
+| Task | Results |
+|---|---|
+| F054 | Chrome reopened the private torrent with Skip, Low and High intact after restart. Restoring Extras.bin to Normal appeared on Android. Changing Notes.bin from Low to High on Android persisted in the panel during transfer. |
+| F055 | Both clients decoded the incomplete 100-second MP4. Chrome resumed after seeking to 1 s. The phone enabled sequential mode and the panel read it back. Reader tests cover verified boundaries and restoring the previous mode after closing. |
+| F056 | A separate 1 MiB cap stopped the transfer after 1,049,007 bytes uploaded. The native rate setting was 32,768 B/s and the receiver gained about 32 KiB/s. The native clock advanced by 1,000 per second. Fixed the policy to compare elapsed milliseconds with minutes. The corrected APK seeded from 12:21:03 to 12:22:03 for a one-minute limit. After resume, the 0.1 ratio job finished with 1,505,235 uploaded and 13,383,484 downloaded bytes. |
+| F057 | Restoring a skipped file increased the selected size. Recheck and pause/resume retained 11,614,012 verified bytes. The local tracker logged both public announce paths after an in-flight change. All three final files matched their sources byte for byte. Private tracker editing was absent. Deliberate disk corruption was not tested. |
+| F058 | Android downloaded v2-only, hybrid and v1 Web Seed samples over HTTP. Each of the three 1,049,007-byte files retrieved through the panel matched its source byte for byte. |
+| F059 | Public and private tracker transfers worked. Native tests checked all three discovery-disable flags on private metadata. The public plaintext peer transferred data. Forced mode completed against a peer requiring a protocol encryption handshake. Restored 200 connections and Enabled. See the connected-device checks below. |
+
+## F059 network checks · 2026-12-22
+
+An isolated process on the physical Android phone loaded the release APK’s session settings and native library. Generated torrents used controlled peers, a local DHT responder and a local tracker. The probe recorded peer source flags and transferred bytes separately from the UI tests.
+
+| Scenario | Observation |
+|---|---|
+| Public discovery | DHT source 2 and LSD source 8 each delivered 524,288 bytes. A tracker bridge advertised a separate seed via PeX. Source 4 delivered 393,216 bytes. LSD used a second process on the phone. External multicast delivery over Wi-Fi was inconclusive. |
+| Shared connection limit | Four active jobs with a limit of two had two simultaneous connections. Increasing the limit to five admitted all four without restarting the jobs. |
+| Private discovery | The bridge saw no private PeX extension. The local responder saw no private info-hash lookup. LSD announcements did not result in private discovery. |
+| Unlisted inbound peer | Before the fix a direct inbound peer delivered 131,072 verified bytes without a tracker referral. With the fix the same test yielded zero bytes, while a parallel public transfer reached 327,680 bytes. The private payload reached 196,608 bytes when the tracker supplied the seed. |
+
+The engine gates new inbound TCP and uTP connections at the shared session level while any private job is active. This also limits inbound reachability for public jobs during that time. Outbound connections remain available. After removal of the private job and re-enabling inbound connections, the public job accepted an incoming peer and verified 131,072 bytes. Discovery restrictions are per torrent.
 
 ## Compatibility matrix
 

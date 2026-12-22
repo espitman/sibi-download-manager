@@ -1265,8 +1265,8 @@ async function act(action,control=null) {
   }
   if(action==='torrent-settings-tab'){
     const modal=$('#modal');
-    modal.querySelectorAll('[data-settings-page]').forEach(page=>page.hidden=page.dataset.settingsPage!==control.dataset.tab);
-    modal.querySelectorAll('[data-settings-tab]').forEach(tab=>tab.setAttribute('aria-selected',String(tab===control)));
+    modal.querySelectorAll('[data-settings-page]').forEach(page=>page.hidden=page.dataset.settingsPage!==control.dataset.torrentConfigPage);
+    modal.querySelectorAll('[data-torrent-config-page]').forEach(tab=>tab.setAttribute('aria-selected',String(tab===control)));
     return;
   }
   if(action==='torrent-config'){
@@ -1275,7 +1275,7 @@ async function act(action,control=null) {
     const details=state.torrentDetails.get(id);
     if(details.error)throw new Error(details.error);
     const tabs=[...new Set(details.controls.map(field=>field.tab||'Files'))];
-    const nav=tabs.map((tab,i)=>`<button class="plain" data-settings-tab data-action="torrent-settings-tab" data-tab="${i}" aria-selected="${i===0}">${escapeText(tab)}</button>`).join('');
+    const nav=tabs.map((tab,i)=>`<button class="plain" data-torrent-config-page="${i}" data-action="torrent-settings-tab" aria-selected="${i===0}">${escapeText(tab)}</button>`).join('');
     const pages=tabs.map((tab,i)=>{
       const fields=details.controls.filter(field=>(field.tab||'Files')===tab).map(field=>{
       const key=escapeText(field.key), value=escapeText(field.value);

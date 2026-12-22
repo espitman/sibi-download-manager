@@ -16,8 +16,8 @@ data class TorrentPolicy(
     val recheck: Boolean = false,
     val sequential: Boolean = false
 ) {
-    fun reached(uploaded: Long, downloaded: Long, finishedSeconds: Long): Boolean =
-        (minutes > 0 && finishedSeconds >= minutes * 60) ||
+    fun reached(uploaded: Long, downloaded: Long, finishedMillis: Long): Boolean =
+        (minutes > 0 && finishedMillis / 60_000 >= minutes) ||
         (uploadMiB > 0 && uploaded >= uploadMiB * 1048576L) ||
         (ratio > 0 && downloaded > 0 && uploaded.toDouble() / downloaded >= ratio)
 

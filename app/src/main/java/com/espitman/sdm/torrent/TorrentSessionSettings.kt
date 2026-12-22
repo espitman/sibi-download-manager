@@ -27,6 +27,11 @@ internal object TorrentSessionSettings {
         TorrentRuntime.configure(config)
     }
 
+    // libtorrent accepts unsolicited connections independently of per-torrent discovery flags.
+    fun incoming(allowed: Boolean, pack: SettingsPack = SettingsPack()): SettingsPack =
+        pack.setBoolean(com.frostwire.jlibtorrent.swig.settings_pack.bool_types.enable_incoming_tcp.swigValue(), allowed)
+            .setBoolean(com.frostwire.jlibtorrent.swig.settings_pack.bool_types.enable_incoming_utp.swigValue(), allowed)
+
     fun settings(network: TorrentNetwork): SettingsPack {
         val policy = when (network.encryption) {
             "Disabled" -> com.frostwire.jlibtorrent.swig.settings_pack.enc_policy.pe_disabled

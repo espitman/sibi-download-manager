@@ -48,9 +48,9 @@ class TorrentPolicyTest {
     @Test fun seedLimitsAreIndependentAndInclusive() {
         val policy = original.policy.limits(draft().put("ratio","1.5").put("minutes","2")
             .put("uploadMiB","1").put("rateKiB","250"))
-        assertFalse(policy.reached(149,100,119))
-        assertTrue(policy.reached(150,100,119))
-        assertTrue(policy.reached(0,100,120))
+        assertFalse(policy.reached(149,100,119_999))
+        assertTrue(policy.reached(150,100,119_999))
+        assertTrue(policy.reached(0,100,120_000))
         assertTrue(policy.reached(1048576,2000000,1))
         assertFalse(TorrentPolicy().reached(Long.MAX_VALUE,1,Long.MAX_VALUE))
         assertEquals(policy, TorrentPolicy.read(policy.json()))

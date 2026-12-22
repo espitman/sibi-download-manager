@@ -15,6 +15,14 @@ class NativeProbe {
                 net.getInteger(settings_pack.int_types.out_enc_policy.swigValue())!=policy) throw new Exception(mode);
             System.out.println(mode+" settings OK");
         }
+        var incoming = new SettingsPack();
+        for (boolean allowed : new boolean[]{false, true}) {
+            TorrentSessionSettings.INSTANCE.incoming(allowed, incoming);
+            if (incoming.getBoolean(settings_pack.bool_types.enable_incoming_tcp.swigValue()) != allowed ||
+                incoming.getBoolean(settings_pack.bool_types.enable_incoming_utp.swigValue()) != allowed) {
+                throw new Exception("Incoming peer policy mismatch");
+            }
+        }
         for (String name : args) {
             var settings = new SettingsPack().listenInterfaces("127.0.0.1:0").anonymousMode(true);
             settings.setEnableDht(false);
