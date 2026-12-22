@@ -137,6 +137,7 @@ fun SdmApp(
         }
     }
     WebAccessApproval()
+    BackupApprovalSheet()
     WebFolderAccessSheet()
     val downloadsStateHolder = rememberSaveableStateHolder()
     val downloadsUiState = rememberDownloadsUiState()

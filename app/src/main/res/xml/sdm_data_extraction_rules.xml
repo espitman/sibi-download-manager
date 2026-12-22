@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="sharedpref" path="sdm_lock.xml" />
         <exclude domain="database" path="sdm-downloads.db" />
         <exclude domain="database" path="sdm-downloads.db-journal" />
         <exclude domain="database" path="sdm-downloads.db-wal" />
         <exclude domain="database" path="sdm-downloads.db-shm" />
     </cloud-backup>
     <device-transfer>
+        <exclude domain="sharedpref" path="sdm_lock.xml" />
         <exclude domain="database" path="sdm-downloads.db" />
         <exclude domain="database" path="sdm-downloads.db-journal" />
         <exclude domain="database" path="sdm-downloads.db-wal" />

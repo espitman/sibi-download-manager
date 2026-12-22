@@ -5,6 +5,7 @@ object NetworkPermissionPolicy {
 
     val ALLOWED_MANIFEST_PERMISSIONS = setOf(
         "android.permission.INTERNET",
+        "android.permission.USE_FINGERPRINT",
         ACCESS_NETWORK_STATE,
         "android.permission.WAKE_LOCK",
         "android.permission.POST_NOTIFICATIONS",

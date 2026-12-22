@@ -110,13 +110,14 @@ class WebRouter(
         }
         if (path.startsWith("/api/extension/")) return json(404, JSONObject().put("error", "Package unavailable"))
         if (request.method == "GET" && path == "/api/browsers") {
-            return json(200, JSONObject().put("current", browser.id).put("browsers", JSONArray(access.browsers.value.map {
+            return json(200, JSONObject().put("appLock", if (com.espitman.sdm.data.AppLock.options.value.enabled) "On" else "Off").put("current", browser.id).put("browsers", JSONArray(access.browsers.value.map {
                 JSONObject().put("id", it.id).put("browser", it.browser).put("address", it.address).put("approvedAt", it.approvedAt).put("linksOnly", it.linksOnly)
+                    .put("lastAccess",it.lastAccess).put("activity",access.activity(it)).put("scope",it.scopeLabel)
             })))
         }
         if (request.method == "POST" && path == "/api/revoke") {
             val id = body(request).getString("id")
-            if (id == "all") access.reset() else access.revoke(id)
+            access.disconnect(id)
             return json(200, JSONObject().put("ok", true))
         }
         return commands(request, browser)

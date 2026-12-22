@@ -142,6 +142,19 @@ class TransferNotificationCoordinator(context: Context) {
     internal fun ongoingTransferNotification(aggregate: TransferNotificationAggregate? = null): Notification =
         aggregateNotification(aggregate, foreground = true)
 
+    fun refreshPrivacy() = synchronized(notificationGuard) {
+        val manager = appContext.getSystemService(NotificationManager::class.java) ?: return@synchronized
+        if (com.espitman.sdm.data.AppLock.hidden(appContext)) {
+            manager.cancel(COMPLETION_NOTIFICATION_ID)
+            manager.cancel(STALL_NOTIFICATION_ID)
+        }
+        val id = TransferNotificationChannelSpec.ONGOING_NOTIFICATION_ID
+        if (manager.activeNotifications.any { it.id == id }) {
+            val rows = com.espitman.sdm.data.AppRepositories.downloads(appContext).downloads.value
+            manager.notify(id, aggregateNotification(TransferNotificationAggregate.from(rows, 0L), transfer != null))
+        }
+    }
+
     private fun aggregateNotification(
         aggregate: TransferNotificationAggregate?,
         foreground: Boolean,
@@ -167,6 +180,10 @@ class TransferNotificationCoordinator(context: Context) {
             .setOnlyAlertOnce(!alert)
             .setCategory(if (aggregate?.visibleProgress == null) NotificationCompat.CATEGORY_STATUS else NotificationCompat.CATEGORY_PROGRESS)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+        if (com.espitman.sdm.data.AppLock.hidden(appContext)) {
+            return builder.setContentTitle(appName).setContentText("Open SDM for details")
+                .setVisibility(NotificationCompat.VISIBILITY_SECRET).build()
+        }
         if (web != null && !onlyPanel) builder.setSubText(web.title.removePrefix("SDM "))
         val actions = notificationActions(aggregate, web)
         if (aggregate != null && aggregate.activeCount > 0) {
@@ -332,7 +349,7 @@ class TransferNotificationCoordinator(context: Context) {
         NotificationCompat.Builder(appContext, TransferAlertChannelSpec.ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(appContext.getString(R.string.app_name))
-            .setContentText(if (count == 1) "1 download completed" else "$count downloads completed")
+            .setContentText(if (com.espitman.sdm.data.AppLock.hidden(appContext)) "Open SDM for details" else if (count == 1) "1 download completed" else "$count downloads completed")
             .setContentIntent(listPendingIntent())
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setAutoCancel(true)

@@ -76,7 +76,7 @@ internal fun SettingsScreen(
     if (automaticFoldersOpen) AutomaticFoldersSheet({ automaticFoldersOpen = false }, onToast)
     var webPanelOpen by remember { mutableStateOf(false) }
     if (webPanelOpen) WebPanelSheet({ webPanelOpen = false }, onToast)
-    var backupOpen by remember { mutableStateOf(false) }
+    var backupOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (backupOpen) BackupRestoreSheet({ backupOpen = false }, onToast)
     var pendingTheme by remember { mutableStateOf(appliedTheme) }
     var overlay by remember { mutableStateOf<SettingsOverlay?>(null) }
@@ -192,6 +192,7 @@ internal fun SettingsScreen(
                         }
                     }
                 }
+                if (SettingsSearchRow.AppLock in visibleRows) item { LockSettings() }
                 item {
                     FilteredSettingsGroup("NOTIFICATIONS", visibleRows) {
                         add(SettingsSearchRow.DownloadComplete) {

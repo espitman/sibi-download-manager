@@ -32,6 +32,7 @@ internal enum class SettingsSearchRow {
     RenameFolder,
     AutomaticFolders,
     Backup,
+    AppLock,
     DownloadComplete,
     SpeedAlerts,
     Theme,
@@ -154,7 +155,7 @@ internal fun settingsSearchCatalog(
         groupTitle = "NETWORK",
         title = "Web panel",
         subtitle = "Control SDM over your local network",
-        synonyms = listOf("LAN", "port", "pairing", "remote"),
+        synonyms = listOf("LAN", "port", "pairing", "remote", "connected devices", "revoke"),
     ),
     SettingsSearchItem(
         row = SettingsSearchRow.SaveLocation,
@@ -167,6 +168,7 @@ internal fun settingsSearchCatalog(
     SettingsSearchItem(SettingsSearchRow.RenameFolder, "STORAGE", "Rename save folder", "Keep files, queue and download progress", listOf("rename", "folder", "destination")),
     SettingsSearchItem(SettingsSearchRow.AutomaticFolders, "STORAGE", "Automatic folders", "Save each file type in its own folder", listOf("category", "video", "audio", "documents", "archives", "images", "folders")),
     SettingsSearchItem(SettingsSearchRow.Backup, "STORAGE", "Backup & restore", "Download list and app settings", listOf("backup", "restore", "export", "import")),
+    SettingsSearchItem(SettingsSearchRow.AppLock, "PRIVACY & SECURITY", "App lock", "Fingerprint and PIN", listOf("auto-lock", "hide notification details")),
     SettingsSearchItem(
         row = SettingsSearchRow.DownloadComplete,
         groupTitle = "NOTIFICATIONS",

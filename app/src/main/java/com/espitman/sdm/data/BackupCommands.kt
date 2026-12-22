@@ -30,7 +30,7 @@ internal open class BackupCommands(
         exports.entries.removeAll { it.value.owner !in approved || it.value.expires <= time }
         reviews.entries.removeAll { !it.value.applying && (it.value.owner !in approved || it.value.expires <= time) }
     }
-    protected suspend fun exportData(owner: String, downloads: Boolean, settings: Boolean): Pair<String, Int> {
+    protected suspend fun exportData(owner: String, downloads: Boolean, settings: Boolean, password: String? = null): Pair<String, Int> {
         require(downloads || settings) { "Choose download list or app settings" }
         require(work.tryLock()) { "A backup operation is already running" }
         try {
@@ -45,8 +45,9 @@ internal open class BackupCommands(
                 torrentRows.associate { row -> val selection = store.selection(row.id)
                     row.url to DownloadBackupCodec.TorrentSnapshot(store.metadata(row.id), selection.selected, selection.seed) }
             }
-            val bytes = DownloadBackupCodec.encode(records, if (settings) SettingsRepository.get(context).settings.value else null,
-                now(), if (settings) CategoryFolderStore.get(context).settings.value else null, torrents, includeNotifications = false).toByteArray()
+            val text = DownloadBackupCodec.encode(records, if (settings) SettingsRepository.get(context).settings.value else null,
+                now(), if (settings) CategoryFolderStore.get(context).settings.value else null, torrents, includeNotifications = false)
+            val bytes = (if (password == null) text else ProtectedBackup.seal(text,password)).toByteArray()
             if (owner !in owners()) denied()
             val token = UUID.randomUUID().toString()
             synchronized(this) { exports[token] = Export(owner, bytes, now() + 600_000) }

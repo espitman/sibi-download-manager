@@ -31,7 +31,7 @@ class WebAppBridge(context: Context) {
     private val backups = WebBackups(this.context)
     private val linkRefresh = WebLinkRefresh(this.context)
     private val bulkLinkRefresh = WebBulkLinkRefresh(this.context)
-    fun expireDrafts() { val approved = WebPanelRuntime.access.browsers.value.map { it.id }.toSet(); library.expire(approved); torrents.expire(approved); folders.expire(approved); linkRefresh.expire(approved); bulkLinkRefresh.expire(approved); backups.expire(approved); WebPanelRuntime.folderAccess.expire(); WebPanelRuntime.fileHandoff.expire() }
+    fun expireDrafts() { val approved = WebPanelRuntime.access.browsers.value.map { it.id }.toSet(); library.expire(approved); torrents.expire(approved); folders.expire(approved); linkRefresh.expire(approved); bulkLinkRefresh.expire(approved); backups.expire(approved); WebPanelRuntime.backupApproval.expire(approved); WebPanelRuntime.folderAccess.expire(); WebPanelRuntime.fileHandoff.expire() }
     fun close() { batch.close(); torrents.close() }
     fun handle(request: LanHttpServer.Request, browser: WebAccess.Browser): LanHttpServer.Response = runBlocking(Dispatchers.IO) {
         library.initialize()
@@ -54,6 +54,9 @@ class WebAppBridge(context: Context) {
                 else -> null
             }
             if (result != null) return@runBlocking WebRouter.json(value = result)
+        }
+        if (request.method == "POST" && request.path == "/api/backup/status") {
+            return@runBlocking WebRouter.json(value = WebPanelRuntime.backupApproval.status(browser.id, WebRouter.body(request).getString("approval")))
         }
         // Read-only previews must not evict idempotency keys of actual commands.
         if (request.method == "POST" && request.path in setOf("/api/files/view", "/api/view", "/api/schedule/preview", "/api/downloads/removal-preview")) {
@@ -325,13 +328,13 @@ class WebAppBridge(context: Context) {
             }
             request.method == "POST" && request.path == "/api/backup/export" -> {
                 val body = WebRouter.body(request)
-                WebRouter.json(value = backups.export(browser.id, body.getBoolean("downloads"), body.getBoolean("settings")))
+                WebRouter.json(value = backups.beginExport(browser,body.getBoolean("downloads"),body.getBoolean("settings"),body.optBoolean("encrypt")))
             }
             request.method in setOf("GET", "HEAD") && request.path.startsWith("/api/backup/export/") ->
                 backups.download(browser.id, request.path.removePrefix("/api/backup/export/"))
             request.method == "POST" && request.path == "/api/backup/review" -> {
                 require(request.headers["content-type"]?.substringBefore(';') in setOf("application/json", "application/octet-stream")) { "Choose an SDM JSON backup" }
-                WebRouter.json(value = backups.review(browser.id, request.body))
+                WebRouter.json(value = backups.beginReview(browser, request.body))
             }
             request.method == "POST" && request.path == "/api/backup/cancel" -> {
                 backups.cancel(browser.id, WebRouter.body(request).getString("review"))

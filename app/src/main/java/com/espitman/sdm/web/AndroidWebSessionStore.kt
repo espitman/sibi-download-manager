@@ -38,14 +38,14 @@ internal class AndroidWebSessionStore(context: Context) : WebSessionStore {
             require(id.matches(Regex("[A-Za-z0-9_-]{43}")) && secret.matches(Regex("[A-Za-z0-9_-]{43}")))
             val name = row.getString("browser"); val address = row.getString("address")
             require(name.length in 1..80 && address.length <= 80)
-            StoredWebBrowser(WebAccess.Browser(id, name, address, row.getLong("approvedAt")), secret)
+            StoredWebBrowser(WebAccess.Browser(id, name, address, row.getLong("approvedAt"), lastAccess = row.optLong("lastAccess",0L).takeUnless { it==row.getLong("approvedAt") } ?: 0L), secret)
         }
     }.getOrDefault(emptyList())
     override fun save(sessions: List<StoredWebBrowser>) {
         require(sessions.size <= 32)
         val bytes = JSONArray(sessions.map { session -> JSONObject().put("id", session.browser.id)
             .put("browser", session.browser.browser).put("address", session.browser.address)
-            .put("approvedAt", session.browser.approvedAt).put("secret", session.secret) }).toString().toByteArray(Charsets.UTF_8)
+            .put("approvedAt", session.browser.approvedAt).put("lastAccess", session.browser.lastAccess).put("secret", session.secret) }).toString().toByteArray(Charsets.UTF_8)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val encrypted = byteArrayOf(1) + cipher.iv + cipher.doFinal(bytes)

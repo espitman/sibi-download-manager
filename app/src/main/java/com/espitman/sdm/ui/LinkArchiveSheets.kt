@@ -224,38 +224,80 @@ internal fun safeArchiveName(raw:String,fallback:String,extension:String):String
     return if(safe.endsWith(".$extension",true)) safe else "$safe.$extension"
 }
 
+@Composable private fun RowScope.BackupOption(label:String, selected:Boolean, enabled:Boolean, change:(Boolean)->Unit) {
+    Row(Modifier.weight(1f).heightIn(min=48.dp)
+        .toggleable(selected,enabled=enabled,role=Role.Checkbox,onValueChange=change)
+        .padding(horizontal=12.dp), verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        Checkbox(selected,null,enabled=enabled,colors=CheckboxDefaults.colors(checkedColor=SdmGold,checkmarkColor=Color.Black))
+        Text(label,color=SdmText,fontSize=12.sp,fontWeight=FontWeight.Bold)
+    }
+}
+
 @Composable internal fun BackupRestoreSheet(onDismiss:()->Unit,onToast:(String)->Unit) {
     val context=LocalContext.current;val scope=rememberCoroutineScope();val host=rememberSdmSheetHost();val dismiss={host.dismissThen(onDismiss)}
     val repository=AppRepositories.downloads(context);val settings=SettingsRepository.get(context)
     var restore by remember {mutableStateOf(false)};var includeDownloads by remember {mutableStateOf(true)};var includeSettings by remember {mutableStateOf(true)}
     var name by remember {mutableStateOf("sdm-backup-${LocalDate.now()}.json")};var pending by remember {mutableStateOf("")};var backup by remember {mutableStateOf<DownloadBackupCodec.Backup?>(null)}
     var source by remember {mutableStateOf("")};var duplicates by remember {mutableIntStateOf(0)};var busy by remember {mutableStateOf(false)};var error by remember {mutableStateOf<String?>(null)}
+    var encrypt by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var protectedText by remember { mutableStateOf<String?>(null) }
+    fun clearPasswords() { password=""; confirm=""; error=null }
+    suspend fun preview(decoded: DownloadBackupCodec.Backup) {
+        val seen=repository.schedulingSnapshot().map {it.url}.toMutableSet()
+        duplicates=decoded.downloads.count {!seen.add(it.url)}
+        backup=decoded
+        protectedText=null
+        clearPasswords()
+    }
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {uri->if(uri!=null) scope.launch {
         busy=true
         try {withContext(Dispatchers.IO) {context.contentResolver.openOutputStream(uri,"wt")?.use {it.write(pending.toByteArray())} ?: error("Could not write backup.")};onToast("Backup saved");dismiss()}
         catch(c:CancellationException) {throw c} catch(_:Exception) {error="Could not save backup."} finally {busy=false}
     } }
     val open=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {uri->if(uri!=null) scope.launch {
-        busy=true;backup=null;error=null
-        try {val (filename,text)=readArchive(context,uri);val decoded=withContext(Dispatchers.Default) {DownloadBackupCodec.decode(text)}
-            source=filename;backup=decoded
-            val seen=repository.schedulingSnapshot().map {it.url}.toMutableSet();duplicates=decoded.downloads.count {!seen.add(it.url)}
+        busy=true;backup=null;protectedText=null;clearPasswords()
+        try {
+            val (filename,text)=readArchive(context,uri)
+            source=filename
+            if (ProtectedBackup.encrypted(text)) protectedText=text
+            else preview(withContext(Dispatchers.Default) { DownloadBackupCodec.decode(text) })
         } catch(c:CancellationException) {throw c} catch(_:Exception) {error="Invalid, unsupported or unreadable SDM backup."} finally {busy=false}
     } }
-    SettingsSheet(SdmIcons.Archive,"APP DATA","Backup & restore","Keep your download list and settings safe.",dismiss,host.visible) {
-        Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState())) {
-            Box(Modifier.padding(top=16.dp,bottom=12.dp)) {
-                ArchiveSegments(listOf("Backup","Restore"),if(restore) 1 else 0,listOf(!busy,!busy)) {restore=it==1;error=null}
+    EdgeSheet(host.visible,dismiss,canDismiss=!busy) {
+        Column(Modifier.fillMaxWidth().padding(16.dp).imePadding()) {
+        Text(if(restore) "Restore backup" else "Export backup",fontSize=20.sp,fontWeight=FontWeight.Bold,color=SdmText)
+        Column(Modifier.padding(top=10.dp).weight(1f, fill=false).verticalScroll(rememberScrollState())) {
+            Box(Modifier.padding(bottom=12.dp)) {
+                ArchiveSegments(listOf("Backup","Restore"),if(restore) 1 else 0,listOf(!busy,!busy)) {restore=it==1;clearPasswords()}
             }
             if(!restore) {
-                Column(Modifier.fillMaxWidth().border(1.dp,SdmLine,RoundedCornerShape(13.dp)).padding(horizontal=12.dp)) {
-                    ArchiveCheck("Download list","Links, queue order, schedules and limits",includeDownloads) {includeDownloads=it}
-                    HorizontalDivider(color=SdmLine)
-                    ArchiveCheck("App settings","Network, speed, appearance and preferences",includeSettings) {includeSettings=it}
-                    Box(Modifier.padding(top=2.dp,bottom=10.dp)) {ArchiveInfo("Downloaded files are not included.")}
+                SettingsCard {
+                    Row(Modifier.fillMaxWidth()) {
+                        BackupOption("Download list",includeDownloads,!busy) { includeDownloads=it }
+                        BackupOption("App settings",includeSettings,!busy) { includeSettings=it }
+                    }
+                    Text("Downloaded files are not included.", fontSize=11.sp, color=SdmMuted,
+                        modifier=Modifier.padding(start=12.dp, bottom=10.dp))
                 }
-                Text("File name",color=SdmMuted,fontSize=11.sp,modifier=Modifier.padding(top=16.dp,bottom=8.dp));ArchiveField(name) {name=it}
+                Text("File name",color=SdmMuted,fontSize=11.sp,modifier=Modifier.padding(top=10.dp,bottom=6.dp));ArchiveField(name) {name=it}
+                Spacer(Modifier.height(10.dp))
+                SettingsCard {
+                    ToggleRow(SdmIcons.Lock,"Encrypt backup","Protect with a password",encrypt) { if(!busy) { encrypt=it;clearPasswords() } }
+                    if(encrypt) Column(Modifier.padding(start=12.dp,end=12.dp,bottom=12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        BackupPassword("Password", password, error?.takeIf { password.length < 8 }) { password=it;error=null }
+                        BackupPassword("Confirm password", confirm, error?.takeIf { password.length >= 8 }) { confirm=it;error=null }
+                        Text("Use at least 8 characters. Lost passwords cannot be recovered.",color=SdmMuted,fontSize=11.sp)
+                    }
+                }
             } else {
+                if(protectedText!=null) {
+                    ValueRow(SdmIcons.Lock,source,"Encrypted backup")
+                    BackupPassword("Password", password,error) {password=it;error=null}
+                    ArchiveNote("Verify before restoring. Your current data is unchanged.")
+                }
                 ArchiveFileRow("Choose backup file",onClick={if(!busy) open.launch(arrayOf("application/json","text/plain","application/octet-stream"))})
                 backup?.let { b->
                     Text("Restore preview",fontWeight=FontWeight.Bold,fontSize=13.sp,modifier=Modifier.padding(top=12.dp))
@@ -265,14 +307,15 @@ internal fun safeArchiveName(raw:String,fallback:String,extension:String):String
                     if(b.settings!=null) ArchiveCheck("Restore app settings","Replace current preferences",includeSettings) {includeSettings=it}
                 }
             }
-            if(error!=null) Text(error!!,color=SdmDanger,fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
+            if(error!=null && (if(restore) protectedText==null else !encrypt)) Text(error!!,color=SdmDanger,fontSize=11.sp,modifier=Modifier.padding(top=10.dp))
             if(busy) Text("Working…",color=SdmGoldHigh,fontSize=11.sp,modifier=Modifier.padding(top=8.dp))
         }
-        ArchiveButton(if(restore) "Review & restore" else "Save backup",true,Modifier.fillMaxWidth().padding(top=16.dp),!busy && if(restore) backup!=null else includeDownloads || includeSettings) {
+        ArchiveButton(if(restore && protectedText!=null) "Verify backup" else if(restore) "Review & restore" else "Export backup",true,Modifier.fillMaxWidth().padding(top=16.dp),!busy && if(restore) backup!=null || protectedText!=null else includeDownloads || includeSettings) {
             busy=true;error=null;scope.launch {
                 var restoredCount:Int?=null
                 try {
                     if(!restore) {
+                        val secret=if(encrypt) password.also { ProtectedBackup.validate(it,confirm) } else null
                         val records=if(includeDownloads) repository.schedulingSnapshot() else null
                         val torrents=withContext(Dispatchers.IO) {
                             val store=com.espitman.sdm.torrent.TorrentStore(context)
@@ -281,9 +324,15 @@ internal fun safeArchiveName(raw:String,fallback:String,extension:String):String
                                 row.url to DownloadBackupCodec.TorrentSnapshot(store.metadata(row.id),selection.selected,selection.seed)
                             }
                         }
-                        pending=withContext(Dispatchers.Default) {DownloadBackupCodec.encode(records,if(includeSettings) settings.settings.value else null,System.currentTimeMillis(),if(includeSettings) CategoryFolderStore.get(context).settings.value else null,torrents)}
+                        pending=withContext(Dispatchers.Default) {DownloadBackupCodec.encode(records,if(includeSettings) settings.settings.value else null,System.currentTimeMillis(),if(includeSettings) CategoryFolderStore.get(context).settings.value else null,torrents).let { if(secret==null) it else ProtectedBackup.seal(it,secret) }}
                         save.launch(safeArchiveName(name,"sdm-backup.json","json"))
                     } else {
+                        val encrypted=protectedText
+                        if(encrypted!=null) {
+                            val secret=password
+                            preview(withContext(Dispatchers.Default) { DownloadBackupCodec.decode(ProtectedBackup.open(encrypted,secret)) })
+                            return@launch
+                        }
                         val b=backup!!;val added=archiveCoordinator(context).restore(b.downloads,b.torrents);restoredCount=added
                         if(includeSettings && b.settings!=null) {
                             withContext(Dispatchers.IO) {
@@ -293,9 +342,10 @@ internal fun safeArchiveName(raw:String,fallback:String,extension:String):String
                         }
                         onToast("$added downloads restored · ${b.downloads.size-added} skipped");dismiss()
                     }
-                } catch(c:CancellationException) {throw c} catch(_:Exception) {error=if(restoredCount!=null) "$restoredCount downloads restored; some settings could not be restored." else if(restore) "Restore failed. Existing downloads were kept." else "Could not create backup."} finally {busy=false}
+                } catch(c:CancellationException) {throw c} catch(e:Exception) {error=if(e is IllegalArgumentException && (protectedText!=null || !restore && encrypt)) e.message else if(restoredCount!=null) "$restoredCount downloads restored; some settings could not be restored." else if(restore) "Restore failed. Existing downloads were kept." else "Could not create backup."} finally {busy=false}
             }
         }
+    }
     }
 }
 @Composable internal fun ArchiveCheck(title:String,subtitle:String,checked:Boolean,onChange:(Boolean)->Unit) {

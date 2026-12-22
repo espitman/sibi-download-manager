@@ -1,6 +1,9 @@
 package com.espitman.sdm
 
 import android.content.Intent
+import com.espitman.sdm.data.AppLock
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.SideEffect
 import android.os.Bundle
 import android.os.Build
 import androidx.activity.ComponentActivity
@@ -28,6 +31,32 @@ class MainActivity : ComponentActivity() {
         private val splashLaunchPolicy = SplashLaunchPolicy()
     }
 
+    override fun onStart() {
+        val alreadyLocked = AppLock.locked.value
+        AppLock.enter()
+        if (alreadyLocked || !AppLock.locked.value) window.decorView.alpha = 1f
+        super.onStart()
+    }
+
+    override fun onStop() {
+        if (AppLock.options.value.enabled) window.decorView.alpha = 0f
+        AppLock.leave()
+        super.onStop()
+    }
+
+    private var previewProtected = false
+
+    private fun protectPreview(enabled: Boolean) {
+        if (previewProtected == enabled) return
+        previewProtected = enabled
+        if (!enabled) window.decorView.alpha = 1f
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!enabled)
+        else {
+            val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+            if (enabled) window.addFlags(flag) else window.clearFlags(flag)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         lifecycleScope.launch { com.espitman.sdm.download.checkUsbDestinations(applicationContext) }
@@ -35,6 +64,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppLock.init(this)
+        lifecycleScope.launch {
+            AppLock.options.collect { protectPreview(it.enabled) }
+        }
         if (savedInstanceState == null) com.espitman.sdm.download.DailyBulkSchedule.arm(applicationContext)
         val showSplash = splashLaunchPolicy.shouldShow(restoredActivity = savedInstanceState != null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -66,7 +99,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val request by pendingRequest
             SdmTheme {
-                SdmLaunchLayer(showSplash = showSplash) {
+                val locked by AppLock.locked.collectAsState()
+                SideEffect {
+                    if (locked || AppLock.canApprove()) window.decorView.alpha = 1f
+                }
+                val content = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                if (locked) com.espitman.sdm.ui.PinScreen()
+                else content.SaveableStateProvider("unlocked") { SdmLaunchLayer(showSplash = showSplash) {
                     SdmApp(
                         torrentRequest = pendingTorrent.value,
                         onTorrentConsumed = { pendingTorrent.value = null },
@@ -74,7 +113,7 @@ class MainActivity : ComponentActivity() {
                         openDownloadId = request?.openDownloadId,
                         onConsumed = { pendingRequest.value = null },
                     )
-                }
+                } }
             }
         }
     }

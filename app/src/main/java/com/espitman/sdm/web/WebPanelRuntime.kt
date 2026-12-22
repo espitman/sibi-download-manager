@@ -25,11 +25,16 @@ object WebPanelRuntime {
 
     val access = WebAccess()
     internal val folderAccess = WebFolderAccess()
+    internal val backupApproval = com.espitman.sdm.data.BackupApproval()
     internal val fileHandoff = WebFileHandoff()
     internal val commands = WebCommandCache()
     internal val mutableStatus = MutableStateFlow(WebPanelStatus())
     val status = mutableStatus.asStateFlow()
-    fun initialize(context: Context) { access.initialize(AndroidWebSessionStore(context.applicationContext)) }
+    fun initialize(context: Context) {
+        com.espitman.sdm.data.AppLock.init(context)
+        access.canApprove = com.espitman.sdm.data.AppLock::canApprove
+        access.initialize(AndroidWebSessionStore(context.applicationContext))
+    }
     fun port(context: Context): Int = preferences(context).getInt("port", 8080)
     fun enabled(context: Context): Boolean = preferences(context).getBoolean("enabled", false)
     internal fun restorePort(context: Context, port: Int) {
@@ -58,7 +63,7 @@ object WebPanelRuntime {
         preferences(context).edit().putBoolean("enabled", false).apply()
         context.stopService(Intent(context, WebPanelService::class.java))
         access.cancelPairing()
-        folderAccess.cancelAll(); fileHandoff.cancelAll()
+        folderAccess.cancelAll(); fileHandoff.cancelAll(); backupApproval.expire(emptySet())
         mutableStatus.value = WebPanelStatus(port = port(context))
     }
     private fun preferences(context: Context) = context.applicationContext.getSharedPreferences("sdm_web_panel", Context.MODE_PRIVATE)

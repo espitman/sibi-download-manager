@@ -29,7 +29,11 @@ import com.espitman.sdm.web.WebPanelRuntime
 @Composable internal fun WebPanelSheet(onDismiss: () -> Unit, onToast: (String) -> Unit) {
     val context = LocalContext.current
     val status by WebPanelRuntime.status.collectAsState()
-    val browsers by WebPanelRuntime.access.browsers.collectAsState()
+    var devices by remember { mutableStateOf(false) }
+    if (devices) {
+        DevicesSheet({ devices = false }, onToast)
+        return
+    }
     var enabled by remember { mutableStateOf(WebPanelRuntime.enabled(context)) }
     var port by remember { mutableStateOf(WebPanelRuntime.port(context).toString()) }
     var code by remember { mutableStateOf(WebPanelRuntime.access.code()) }
@@ -78,11 +82,9 @@ import com.espitman.sdm.web.WebPanelRuntime
                 Text("In Chrome on your computer, open the LAN address and go to Settings → Web panel → SDM Companion. The extension includes this LAN address. Open it and choose Connect to phone.", color = SdmMuted, fontSize = 11.sp)
                 Text("Send links only · Up to 24 hours · Trusted networks only", color = SdmMuted, fontSize = 10.sp)
             }
-            if (browsers.isNotEmpty()) Text("APPROVED BROWSERS", color = SdmGoldHigh, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            browsers.forEach { browser ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text(browser.browser, fontSize = 12.sp); Text(browser.address + if (browser.linksOnly) " · Send links only" else " · Full access", color = SdmMuted, fontSize = 10.sp) }
-                    WebPanelButton("Revoke", danger = true) { runCatching { WebPanelRuntime.access.revoke(browser.id) }.onFailure { onToast("Could not revoke browser access") } }
+            SettingsCard {
+                ValueRow(SdmIcons.Browser, "Connected devices", "Review activity and revoke access", chevron = true) {
+                    devices = true
                 }
             }
             Text("Stopping the panel does not stop downloads.", color = SdmMuted, fontSize = 10.sp)
@@ -134,6 +136,61 @@ import com.espitman.sdm.web.WebPanelRuntime
         Box(Modifier.padding(horizontal = 15.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
             Text(label, color = if (primary) androidx.compose.ui.graphics.Color(0xFF090909) else if (danger) androidx.compose.ui.graphics.Color(0xFFD98181) else SdmText,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable private fun DevicesSheet(close: () -> Unit, toast: (String) -> Unit) {
+    val access = WebPanelRuntime.access
+    val devices by access.browsers.collectAsState()
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var target by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            access.expire()
+            now = System.currentTimeMillis()
+            kotlinx.coroutines.delay(5000)
+        }
+    }
+    EdgeSheet(true, close) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Connected devices", color=SdmText, fontSize=20.sp, fontWeight=FontWeight.Bold)
+            if (devices.isEmpty()) {
+                Text("No approved devices", color=SdmMuted)
+            } else {
+                SettingsCard {
+                    Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())) {
+                        devices.forEachIndexed { index, browser ->
+                            if(index > 0) SettingDivider()
+                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment=Alignment.CenterVertically,
+                                horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                                SettingIcon(if(browser.linksOnly) SdmIcons.Link else SdmIcons.Browser)
+                                Column(Modifier.weight(1f)) {
+                                    Text(browser.browser, color=SdmText, fontWeight=FontWeight.Bold, fontSize=13.sp)
+                                    Text("${browser.address} · ${browser.scopeLabel}", color=SdmMuted, fontSize=11.sp)
+                                    Text(browser.activityLabel(now), color=if(browser.isActive(now)) SdmGoldHigh else SdmMuted, fontSize=11.sp)
+                                }
+                                androidx.compose.material3.TextButton(onClick={ target=browser.id }) {
+                                    Text("Revoke",color=SdmDanger,fontWeight=FontWeight.Bold,fontSize=12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (target == null) WebPanelButton("Disconnect all",danger=true,modifier=Modifier.fillMaxWidth()) { target="all" }
+                else {
+                    val id = target!!
+                    val label = devices.firstOrNull { it.id==id }?.browser
+                    Text(if(id=="all") "Disconnect all devices?" else "Revoke access for ${label ?: "this device"}?", color=SdmText)
+                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                        WebPanelButton("Cancel",modifier=Modifier.weight(1f)) { target=null }
+                        WebPanelButton("Disconnect",danger=true,modifier=Modifier.weight(1f)) {
+                            runCatching { access.disconnect(id) }.onFailure { toast("Could not revoke access") }
+                            target=null
+                        }
+                    }
+                }
+            }
         }
     }
 }
