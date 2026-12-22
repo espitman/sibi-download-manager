@@ -1668,6 +1668,45 @@ class DownloadTransferEngineTest {
     }
 
     @Test
+    fun fastTransferBatchesCheckpointsAndPersistsTheFinalTail() = runBlocking {
+        val payload = ByteArray(2 * 1024 * 1024 + 19) { 9 }
+        server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(payload)))
+
+        val downloadId = "quiet-progress"
+        val clock = FakeClock(5_000L)
+        val destFile = File(tempDir, "quiet.bin")
+        val repo = FakeDownloadRepository(
+            listOf(
+                Download(
+                    id = downloadId,
+                    url = server.url("/quiet.bin").toString(),
+                    fileName = "quiet.bin",
+                    destinationPath = destFile.absolutePath,
+                    totalBytes = payload.size.toLong(),
+                    state = DownloadState.QUEUED,
+                    createdAtEpochMillis = 5_000L,
+                )
+            )
+        )
+        DownloadTransferEngine(
+            okHttpClient = OkHttpClient(),
+            ioDispatcher = Dispatchers.IO,
+            clock = clock,
+            onChunkRead = { clock.advance(1L) },
+        ).executeTransfer(
+            downloadId = downloadId,
+            url = server.url("/quiet.bin").toString(),
+            tempFile = File(tempDir, "quiet.tmp"),
+            repository = repo,
+        )
+
+        assertTrue(repo.progressUpdates.size in 2..10)
+        assertEquals(payload.size.toLong(), repo.progressUpdates.last().second)
+        assertEquals(DownloadState.COMPLETED, repo.get(downloadId)!!.state)
+        assertArrayEquals(payload, destFile.readBytes())
+    }
+
+    @Test
     fun progressDoesNotPublishBeforeByteOrOneSecondThreshold() = runBlocking {
         val payload = ByteArray(20_000) { 9 }
         server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(payload)))

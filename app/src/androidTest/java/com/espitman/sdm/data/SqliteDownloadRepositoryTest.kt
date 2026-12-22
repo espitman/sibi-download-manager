@@ -643,6 +643,29 @@ class SqliteDownloadRepositoryTest {
     }
 
     @Test
+    fun progressPublishesCommittedRowWithoutReorderingPeers() = runBlocking {
+        val repo = SqliteDownloadRepository(context, databaseName = databaseName)
+        repository = repo
+        repo.awaitInitialized()
+        for (id in listOf("first", "active", "last")) {
+            repo.insert(Download(id = id, url = "https://example.com/$id", fileName = id,
+                totalBytes = 100, createdAtEpochMillis = 100))
+        }
+        repo.transition("active", DownloadState.CONNECTING, 200)
+        repo.transition("active", DownloadState.DOWNLOADING, 300)
+        val before = repo.downloads.value
+        val updated = repo.updateProgress("active", 75, 400)
+        val expected = before.map { if (it.id == "active") updated else it }
+        assertEquals(expected, repo.downloads.value)
+        assertEquals(updated, repo.get("active"))
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repo.updateProgress("active", 74, 500) }
+        }
+        assertEquals(expected, repo.downloads.value)
+        assertEquals(updated, repo.get("active"))
+    }
+
+    @Test
     fun staleProgressAndGenericOverwriteCannotCorruptRecord() = runBlocking {
         val item = Download(
             id = "progress",

@@ -1083,7 +1083,10 @@ class DownloadTransferEngine(
         if (unread <= 0L) return false
         if (expectedTotal != null && totalBytesRead > expectedTotal) return false
         val elapsedMillis = clock.currentTimeMillis() - lastReportedAtEpochMillis
+        // Bound the amount between checkpoints even when the clock stalls. Slow links
+        // still publish every second without generating tiny writes every UI tick.
         return unread >= progressUpdateIntervalBytes ||
+            (unread >= 64 * 1024L && elapsedMillis >= 250L) ||
             elapsedMillis >= DEFAULT_PROGRESS_UPDATE_INTERVAL_MILLIS
     }
 
@@ -1092,7 +1095,9 @@ class DownloadTransferEngine(
         downloadId: String,
         downloadedBytes: Long,
     ) {
-        val current = repository.get(downloadId)
+        // Only the timestamp floor is needed here. The repository validates the row in its transaction.
+        val current = repository.downloads.value.firstOrNull { it.id == downloadId }
+            ?: repository.get(downloadId)
             ?: throw IllegalArgumentException("Download not found: $downloadId")
         repository.updateProgress(
             id = downloadId,
@@ -1227,7 +1232,7 @@ class DownloadTransferEngine(
 
     companion object {
         const val DEFAULT_BUFFER_SIZE_BYTES = 8 * 1024 // 8 KB bounded buffer
-        const val DEFAULT_PROGRESS_UPDATE_INTERVAL_BYTES = 64 * 1024L // 64 KB
+        const val DEFAULT_PROGRESS_UPDATE_INTERVAL_BYTES = 8 * 1024 * 1024L
         const val DEFAULT_PROGRESS_UPDATE_INTERVAL_MILLIS = 1_000L
     }
 }

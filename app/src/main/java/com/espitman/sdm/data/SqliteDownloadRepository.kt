@@ -214,8 +214,31 @@ class SqliteDownloadRepository(
         id: String,
         downloadedBytes: Long,
         nowEpochMillis: Long,
-    ): Download = mutate(id) { current ->
-        com.espitman.sdm.domain.DownloadProgressMutation.apply(current, downloadedBytes, nowEpochMillis)
+    ): Download = onIo {
+        awaitInitialized()
+        mutex.withLock {
+            val rows = mutableDownloads.value
+            val index = rows.indexOfFirst { it.id == id }
+            val updated = database.writableDatabase.inTransaction { db ->
+                val current = queryOne(db, id) ?: error("Download $id does not exist")
+                val next = com.espitman.sdm.domain.DownloadProgressMutation.apply(current, downloadedBytes, nowEpochMillis)
+                val values = ContentValues(3).apply {
+                    put("downloaded_bytes", next.downloadedBytes)
+                    put("updated_at", next.updatedAtEpochMillis)
+                    put("automatic_retry_count", next.automaticRetryCount)
+                }
+                check(db.update("downloads", values, "id = ?", arrayOf(id)) == 1)
+                addDailyTransferLocked(db, current.downloadedBytes, next.downloadedBytes, next.updatedAtEpochMillis)
+                next
+            }
+            // Progress never changes queue order or transfer stage. Publish only after commit.
+            if (index >= 0 && rows[index].priority == updated.priority && rows[index].sortOrder == updated.sortOrder) {
+                mutableDownloads.value = rows.toMutableList().apply { set(index, updated) }
+            } else {
+                refreshLocked(database.readableDatabase)
+            }
+            updated
+        }
     }
 
     override suspend fun pauseAtExactOffset(
