@@ -15,7 +15,32 @@ internal object TorrentSessionSettings {
         filter.add_rule(com.frostwire.jlibtorrent.Address("::").swig(), com.frostwire.jlibtorrent.Address("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff").swig(), 1L)
         session.swig().set_peer_class_filter(filter)
     }
-    fun create(connections: Int): SettingsPack {
+    private fun preferences(context: android.content.Context) = context.getSharedPreferences("torrent-network", 0)
+
+    fun network(context: android.content.Context): TorrentNetwork = preferences(context).let {
+        TorrentNetwork(it.getInt("peers", 200), it.getString("encryption", "Enabled") ?: "Enabled")
+    }
+
+    fun save(context: android.content.Context, config: TorrentNetwork) {
+        check(preferences(context).edit().putInt("peers", config.peers)
+            .putString("encryption", config.encryption).commit()) { "Cannot save torrent network settings" }
+        TorrentRuntime.configure(config)
+    }
+
+    fun settings(network: TorrentNetwork): SettingsPack {
+        val policy = when (network.encryption) {
+            "Disabled" -> com.frostwire.jlibtorrent.swig.settings_pack.enc_policy.pe_disabled
+            "Forced" -> com.frostwire.jlibtorrent.swig.settings_pack.enc_policy.pe_forced
+            else -> com.frostwire.jlibtorrent.swig.settings_pack.enc_policy.pe_enabled
+        }
+        return SettingsPack().connectionsLimit(network.peers)
+            .setInteger(com.frostwire.jlibtorrent.swig.settings_pack.int_types.in_enc_policy.swigValue(), policy.swigValue())
+            .setInteger(com.frostwire.jlibtorrent.swig.settings_pack.int_types.out_enc_policy.swigValue(), policy.swigValue())
+    }
+
+    fun create(connections: Int) = create(TorrentNetwork(connections))
+
+    fun create(network: TorrentNetwork): SettingsPack {
         val addresses = runCatching {
             NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp }.flatMap { network ->
                 network.inetAddresses.toList().mapNotNull { address ->
@@ -27,7 +52,7 @@ internal object TorrentSessionSettings {
                 }
             }
         }.getOrDefault(emptyList())
-        return SettingsPack().anonymousMode(true).connectionsLimit(connections)
+        return settings(network).anonymousMode(true)
             .listenInterfaces((addresses + "127.0.0.1:0").distinct().joinToString(","))
     }
 }

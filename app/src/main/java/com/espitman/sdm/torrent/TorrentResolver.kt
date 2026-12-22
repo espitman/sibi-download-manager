@@ -70,7 +70,7 @@ object TorrentResolver {
             val directory = File(context.cacheDir, "torrent-resolve-${UUID.randomUUID()}").apply { mkdirs() }
             val session = SessionManager()
             try {
-                session.start(com.frostwire.jlibtorrent.SessionParams(TorrentSessionSettings.create(60)))
+                session.start(com.frostwire.jlibtorrent.SessionParams(TorrentSessionSettings.create(TorrentSessionSettings.network(context).let { it.copy(peers = minOf(60, it.peers)) })))
                 // Metadata-only: the engine cannot request payload before file selection.
                 session.download(uri.trim(), directory, com.frostwire.jlibtorrent.TorrentFlags.UPLOAD_MODE)
                 kotlinx.coroutines.withTimeout(90_000) {

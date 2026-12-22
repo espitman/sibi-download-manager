@@ -11,6 +11,8 @@ import androidx.compose.ui.unit.dp
 /** The same 24-unit outline artwork used by the approved design. */
 internal object SdmIcons {
     val Battery = outline("Battery", "M4 6h13a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2M22 10v4M6 10v4M10 10v4")
+    val Peers = outline("Peers", "M9 3a4 4 0 1 1 0 8a4 4 0 1 1 0-8M2 21v-3a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v3H2M16 4a4 4 0 0 1 0 7M18 14a5 5 0 0 1 4 5v2h-3")
+    val Upload = outline("Upload", "M12 17V3m0 0 5 5m-5-5-5 5M5 20h14")
     val Download = outline("Download", "M12 3v12m0 0 5-5m-5 5-5-5M5 20h14")
     val Browser = outline("Browser", "M20 12a8 8 0 1 1-16 0a8 8 0 1 1 16 0M15 9l-2 4-4 2 2-4z")
     val Video = outline("Video", "M3 5h18v14H3zM10 8l6 4-6 4z")

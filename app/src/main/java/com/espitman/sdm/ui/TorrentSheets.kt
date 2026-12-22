@@ -186,19 +186,24 @@ internal fun ColumnScope.TorrentTab(initialLink: String, onDismiss: () -> Unit, 
 }
 
 @Composable
-internal fun TorrentDetailsSheet(download: Download, onDismiss: () -> Unit, onTransferAction: (() -> Unit)? = null) {
+internal fun TorrentDetailsSheet(download: Download, onDismiss: () -> Unit) {
+    if (canChangeSeed(download)) {
+        TorrentOptions(download, onDismiss)
+        return
+    }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val telemetry by TorrentRuntime.telemetry.collectAsState()
     val stats = telemetry[download.id] ?: TorrentTelemetry()
     var contents by remember(download.id) { mutableStateOf<TorrentContents?>(null) }
     var selection by remember(download.id) { mutableStateOf<TorrentSelection?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(download.id) {
+    val revision by TorrentStore.revision.collectAsState()
+    LaunchedEffect(download.id, revision) {
         try {
             withContext(Dispatchers.IO) {
                 val store = TorrentStore(context)
-                contents = TorrentStore.inspect(store.metadata(download.id)); selection = store.selection(download.id)
+                if (contents == null) contents = TorrentStore.inspect(store.metadata(download.id))
+                selection = store.selection(download.id)
             }
         } catch (_: Exception) { error = "Torrent metadata is unavailable" }
     }
@@ -208,16 +213,6 @@ internal fun TorrentDetailsSheet(download: Download, onDismiss: () -> Unit, onTr
             Text("${stats.peers} peers · ${stats.seeds} seeds", fontSize = 12.sp)
             Text("↓ ${formatBytes(stats.downloadRate.toLong())}/s   ↑ ${formatBytes(stats.uploadRate.toLong())}/s", color = SdmGold, fontSize = 12.sp)
             Text("Uploaded ${formatBytes(stats.uploaded)} · Share ratio ${"%.2f".format(java.util.Locale.US, stats.ratio)}", color = SdmMuted, fontSize = 12.sp)
-            val current = selection
-            if (current != null && com.espitman.sdm.torrent.canChangeSeed(download)) {
-                TorrentChoice("Seeding", current.seed) {
-                    scope.launch {
-                        try { selection = withContext(Dispatchers.IO) { com.espitman.sdm.torrent.TorrentCommands(context).seed(download.id, !current.seed) } }
-                        catch (_: Exception) { error = "Unable to update seeding" }
-                    }
-                }
-                Text(if (current.seed) "Keep sharing until paused." else "Finish when downloaded.", color = SdmMuted, fontSize = 11.sp)
-            }
             contents?.files?.filter { it.index in selection?.selected.orEmpty() }?.forEach { file ->
                 val published = selection?.published?.get(file.index)
                 Row(Modifier.fillMaxWidth().clickable(enabled = download.state == com.espitman.sdm.domain.DownloadState.COMPLETED) {
@@ -229,10 +224,6 @@ internal fun TorrentDetailsSheet(download: Download, onDismiss: () -> Unit, onTr
                     Text(file.path, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Text(formatBytes(file.size), color = SdmMuted, fontSize = 11.sp)
                 }
-            }
-            onTransferAction?.let { action ->
-                if (download.state != com.espitman.sdm.domain.DownloadState.COMPLETED)
-                    TorrentButton(if (download.state in setOf(com.espitman.sdm.domain.DownloadState.DOWNLOADING, com.espitman.sdm.domain.DownloadState.CONNECTING)) "Pause" else "Resume", true, Modifier.fillMaxWidth(), action = action)
             }
             error?.let { Text(it, color = SdmDanger, fontSize = 12.sp) }
         }
@@ -259,5 +250,50 @@ private fun TorrentChoice(label: String, checked: Boolean, enabled: Boolean = tr
         }
         Text(label, color = SdmText, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         detail?.let { Text(it, color = SdmMuted, fontSize = 11.sp) }
+    }
+}
+
+@Composable
+internal fun TorrentPlayer(playback: Playback, close: () -> Unit) {
+    val player = remember(playback) { android.media.MediaPlayer() }
+    var ready by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = close) {
+        Column(Modifier.background(SdmBackground, RoundedCornerShape(16.dp)).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(playback.file.path, color = SdmText, fontSize = 13.sp)
+            androidx.compose.ui.viewinterop.AndroidView(factory = { context ->
+                android.view.SurfaceView(context).apply {
+                    holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                        override fun surfaceCreated(holder: android.view.SurfaceHolder) { player.setDisplay(holder) }
+                        override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, w: Int, h: Int) = Unit
+                        override fun surfaceDestroyed(holder: android.view.SurfaceHolder) { runCatching { player.setDisplay(null) } }
+                    })
+                }
+            }, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+            if (error) Text("Preview unavailable. Wait for more data or check the media format.", color = SdmDanger)
+            else if (!ready) Text("Waiting for verified data…", color = SdmMuted)
+            else TorrentButton(if (playing) "Pause" else "Play", true, Modifier.fillMaxWidth()) {
+                if (playing) player.pause() else player.start()
+                playing = !playing
+            }
+            TorrentButton("Close", false, Modifier.fillMaxWidth(), action = close)
+        }
+    }
+    DisposableEffect(playback) {
+        player.setOnErrorListener { _, _, _ -> error = true; playback.close(); true }
+        player.setOnPreparedListener { it.start(); ready = true; playing = true }
+        player.setOnCompletionListener { close() }
+        try {
+            player.setDataSource(object : android.media.MediaDataSource() {
+                override fun getSize() = playback.file.size
+                override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int) =
+                    playback.read(position, buffer, offset, size)
+                override fun close() = playback.close()
+            })
+            player.prepareAsync()
+        } catch (_: Exception) { error = true; playback.close() }
+        onDispose { playback.close(); player.release() }
     }
 }

@@ -130,6 +130,48 @@ class TorrentDeviceTest {
             assertFalse(context.cacheDir.listFiles().orEmpty().any { it.name.startsWith("torrent-resolve-") && it.name !in previousResolvers })
         }
     }
+    @Test fun changeSelectionWhileDownloadingAndRestorePolicy() = runBlocking {
+        Fixture().use { f ->
+            f.ready()
+            isolated { repo ->
+                val id = UUID.randomUUID().toString()
+                val root = File(f.base, "advanced").apply { mkdirs() }
+                val store = TorrentStore(context)
+                val first = f.contents.files.first { it.path.endsWith("first.bin") }
+                val second = f.contents.files.first { it.path.endsWith("second.bin") }
+                store.create(id, f.contents, TorrentSelection(setOf(first.index), seed = true), root)
+                repo.insert(Download(id=id, url=f.contents.magnet, fileName="QA-bundle", destinationPath=root.path,
+                    totalBytes=first.size, createdAtEpochMillis=System.currentTimeMillis()))
+                val commands = TorrentCommands(context, repo)
+                val job = launch(Dispatchers.IO) { TorrentTransferEngine(context).execute(id,repo,{false},{null}) }
+                try {
+                    await("downloading") { repo.get(id)!!.downloadedBytes > 0 }
+                    val details = commands.details(id)
+                    val fields = details.getJSONArray("controls")
+                    val values = org.json.JSONObject().put("generation", details.getLong("generation"))
+                    repeat(fields.length()) { i ->
+                        val field = fields.getJSONObject(i)
+                        values.put(field.getString("key"),field.getString("value"))
+                    }
+                    assertFalse(values.has("trackers"))
+                    values.put("file-${first.index}", "Low").put("file-${second.index}", "High")
+                        .put("rateKiB","32").put("check","Yes").put("sequential","On")
+                    commands.configure(id,values)
+                    assertEquals(first.size+second.size,repo.get(id)!!.totalBytes)
+                    assertTrue(runCatching { commands.configure(id,values) }.isFailure)
+                    await("both files verified") { TorrentRuntime.telemetry.value[id]?.seeding == true }
+                    assertArrayEquals(f.first,TorrentPaths.resolve(root,first.path).readBytes())
+                    assertArrayEquals(f.second,TorrentPaths.resolve(root,second.path).readBytes())
+                    val restored = TorrentStore(context).selection(id)
+                    assertEquals("High",restored.choice(second.index))
+                    assertTrue(restored.policy.sequential)
+                    assertFalse(restored.policy.recheck)
+                    assertEquals(32,restored.policy.rateKiB)
+                } finally { job.cancelAndJoin(); store.remove(id) }
+            }
+        }
+    }
+
     @Test fun selectedFilesPauseResumeNativeRestartAndSeedingSwitch() = runBlocking {
         Fixture().use { f -> f.ready(); isolated { repo ->
             val id=UUID.randomUUID().toString(); val root=File(f.base,"client").apply {mkdirs()};val store=TorrentStore(context)

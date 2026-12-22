@@ -55,6 +55,7 @@ internal class DownloadOverview(private val context: Context) {
                 .put("uploadRate", torrent?.uploadRate ?: 0).put("seeding", torrent?.seeding ?: false)
                 .put("uploaded", uploaded).put("ratio", torrent?.ratio ?: if (download.downloadedBytes > 0) uploaded.toDouble() / download.downloadedBytes else 0.0)
                 .put("checking", torrent?.checking ?: false)
+                .put("torrentRevision", if (download.isTorrent) com.espitman.sdm.torrent.TorrentStore.revision.value else 0L)
                 .put("fileProgress", JSONObject((torrent?.fileProgress ?: savedTorrent?.files.orEmpty()).mapKeys { it.key.toString() }))
                 .put("peerDetails", JSONArray(torrent?.peerDetails.orEmpty().map { JSONObject().put("address", it.address)
                     .put("client", it.client).put("downloadRate", it.downloadRate).put("uploadRate", it.uploadRate).put("progress", it.progress) }))

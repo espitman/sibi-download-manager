@@ -363,8 +363,8 @@ private fun ThemeChoice(title: String, subtitle: String, light: Boolean, selecte
 }
 
 @Composable
-internal fun SheetButton(label: String, primary: Boolean, modifier: Modifier = Modifier, danger: Boolean = false, onClick: () -> Unit) {
-    Surface(modifier = modifier.height(50.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick), shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, if (primary) SdmGold else SdmLine), color = if (primary) SdmGold else SdmSurfaceAlt, contentColor = if (primary) Color(0xFF080808) else if (danger) SdmDanger else SdmText) { Box(Modifier.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) { Text(label, fontSize = 13.sp, letterSpacing = 0.sp, fontWeight = FontWeight.ExtraBold) } }
+internal fun SheetButton(label: String, primary: Boolean, modifier: Modifier = Modifier, danger: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    Surface(modifier = modifier.height(50.dp).clickable(remember { MutableInteractionSource() }, null, enabled = enabled, role = Role.Button, onClick = onClick), shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, if (primary) SdmGold else SdmLine), color = if (primary) SdmGold else SdmSurfaceAlt, contentColor = if (primary) Color(0xFF080808) else if (danger) SdmDanger else SdmText) { Box(Modifier.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) { Text(label, fontSize = 13.sp, letterSpacing = 0.sp, fontWeight = FontWeight.ExtraBold) } }
 }
 
 @Composable
@@ -450,10 +450,31 @@ private fun FilteredSettingsGroup(
 
 @Composable private fun AccountCard() { Card(colors = CardDefaults.cardColors(containerColor = SdmSurface), border = BorderStroke(1.dp, Color(0xFFD4AF37).copy(alpha = .3f)), shape = RoundedCornerShape(20.dp)) { Row(Modifier.fillMaxWidth().padding(19.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Box(Modifier.size(50.dp).background(sdmColor(0xFF191914, 0xFFF2EAD2), RoundedCornerShape(15.dp)).border(1.dp, Color(0xFFD4AF37).copy(alpha = .5f), RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) { Text("SD", color = SdmGoldHigh, fontWeight = FontWeight.Black, fontSize = 16.sp) }; Column(Modifier.weight(1f)) { Text("SDM PREMIUM", color = SdmGoldHigh, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.43.sp); Text("Sibi Download Manager", fontSize = 18.sp, fontWeight = FontWeight.Bold); Text("High-speed downloads with private browsing and smart resume.", color = SdmMuted, fontSize = 11.sp, lineHeight = 15.95.sp, modifier = Modifier.padding(top = 5.dp)); Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(6.dp).background(SdmSuccess, CircleShape)); Spacer(Modifier.width(6.dp)); Text("All systems ready", color = SdmSuccess, fontSize = 10.sp, fontWeight = FontWeight.Bold) } } } } }
 
-@Composable private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) { Column(Modifier.padding(top = 22.dp)) { Text(title, color = SdmMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.43.sp, modifier = Modifier.padding(bottom = 12.dp)); Card(colors = CardDefaults.cardColors(containerColor = SdmSurface), border = BorderStroke(1.dp, SdmLine), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(), content = content) } }
+@Composable
+internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.padding(top = 22.dp)) {
+        Text(title, color = SdmMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            letterSpacing = 1.43.sp, modifier = Modifier.padding(bottom = 12.dp))
+        SettingsCard(content)
+    }
+}
+
+@Composable
+internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = SdmSurface), border = BorderStroke(1.dp, SdmLine),
+        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(), content = content)
+}
+
 @Composable internal fun SettingDivider() = HorizontalDivider(color = SdmLine, thickness = 1.dp)
 @Composable internal fun SettingIcon(icon: ImageVector) { Box(Modifier.size(36.dp).background(sdmColor(0xFF1D1E1F, 0xFFF2EAD2), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) { Icon(icon, null, tint = SdmGoldHigh, modifier = Modifier.size(18.dp)) } }
-@Composable private fun RowScope.SettingCopy(title: String, subtitle: String) { Column(Modifier.weight(1f)) { Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold); Text(subtitle, color = SdmMuted, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 3.dp)) } }
+@Composable
+internal fun RowScope.SettingCopy(title: String, subtitle: String, maxLines: Int = Int.MAX_VALUE) {
+    Column(Modifier.weight(1f)) {
+        Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = maxLines,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Text(subtitle, color = SdmMuted, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 3.dp))
+    }
+}
 
 @Composable
 internal fun ValueRow(icon: ImageVector, title: String, subtitle: String, value: String = "", chevron: Boolean = false, themeSwatch: Boolean = false, lightSwatch: Boolean = false, onClick: (() -> Unit)? = null) {

@@ -11,6 +11,7 @@ import com.espitman.sdm.domain.ErrorReportSanitizer
 import com.frostwire.jlibtorrent.*
 import com.frostwire.jlibtorrent.alerts.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -33,9 +34,12 @@ object TorrentRuntime {
     private var users = 0
     private val state = MutableStateFlow<Map<String, TorrentTelemetry>>(emptyMap())
     val telemetry: StateFlow<Map<String, TorrentTelemetry>> = state
-    @Synchronized internal fun acquire(): SessionManager {
+    @Synchronized internal fun configure(config: TorrentNetwork) {
+        session?.applySettings(TorrentSessionSettings.settings(config))
+    }
+    @Synchronized internal fun acquire(context: Context): SessionManager {
         val manager = session ?: SessionManager().also {
-            it.start(SessionParams(TorrentSessionSettings.create(200))); TorrentSessionSettings.applyRateClassToAllPeers(it); session = it
+            it.start(SessionParams(TorrentSessionSettings.create(TorrentSessionSettings.network(context)))); TorrentSessionSettings.applyRateClassToAllPeers(it); session = it
         }
         users++
         return manager
@@ -72,25 +76,45 @@ class TorrentTransferEngine(private val context: Context, private val capacity: 
         try {
             repository.transition(id, DownloadState.CONNECTING, now())
             val contents = TorrentStore.inspect(store.metadata(id))
-            val selection = store.selection(id)
-            val selectedFiles = contents.files.filter { it.index in selection.selected }
+            var selection = store.selection(id)
+            var selectedFiles = contents.files.filter { it.index in selection.selected }
             require(selectedFiles.isNotEmpty() && selectedFiles.size == selection.selected.size) { "Torrent selection is unavailable" }
             val directory = File(initial.destinationPath ?: error("Missing torrent folder"))
             require(directory.isDirectory && directory.canWrite()) { "Torrent storage is unavailable" }
             selectedFiles.forEach { TorrentPaths.resolve(directory, it.path) }
             store.updateWorkingDirectory(id, directory)
+            val selectedSize = selectedFiles.sumOf { it.size }
+            if (initial.totalBytes != selectedSize) repository.resizeTorrent(id, selectedSize)
             val required = (selectedFiles.sumOf { it.size } - initial.downloadedBytes).coerceAtLeast(0L)
             capacity.queryLocalPath(directory).availableBytes?.let { check(it >= required) { "Not enough storage for selected torrent files" } }
             initial.destinationTreeUri?.let { tree -> capacity.queryTree(tree).availableBytes?.let { check(it >= selectedFiles.sumOf { file -> file.size }) { "Not enough storage in the selected folder" } } }
             val info = TorrentInfo(contents.metadata)
-            val priorities = Array(info.numFiles()) { if (it in selection.selected) Priority.NORMAL else Priority.IGNORE }
-            val session = TorrentRuntime.acquire().also { manager = it }
+            fun filePriorities() = Array(info.numFiles()) { index ->
+                when (selection.choice(index)) {
+                    "High" -> Priority.SEVEN
+                    "Normal" -> Priority.FOUR
+                    "Low" -> Priority.NORMAL // jlibtorrent NORMAL is numeric priority 1
+                    else -> Priority.IGNORE
+                }
+            }
+            val priorities = filePriorities()
+            val session = TorrentRuntime.acquire(context).also { manager = it }
             val resumeFile = File(store.directory(id), "resume.data")
-            session.download(info, directory, resumeFile.takeIf { it.exists() }, priorities, null, TorrentFlags.PAUSED)
+            val restrictions = TorrentFlags.DISABLE_DHT.or_(TorrentFlags.DISABLE_PEX).or_(TorrentFlags.DISABLE_LSD)
+            val flags = if (info.isPrivate) TorrentFlags.PAUSED.or_(restrictions) else TorrentFlags.PAUSED
+            session.download(info, directory, resumeFile.takeIf { it.exists() }, priorities, null, flags)
             withTimeout(15_000) {
                 while (handle == null) { handle = session.find(info)?.takeIf { it.isValid }; if (handle == null) delay(100) }
             }
             val torrent = handle!!
+            if (info.isPrivate) torrent.setFlags(restrictions)
+            fun replaceTrackers() {
+                require(!info.isPrivate)
+                val entries = selection.policy.trackers?.map { AnnounceEntry(it) } ?: info.trackers()
+                torrent.replaceTrackers(entries)
+                if (entries.isNotEmpty()) torrent.forceReannounce()
+            }
+            if (!info.isPrivate && selection.policy.trackers != null) replaceTrackers()
             val hash = torrent.infoHash().toHex()
             listener = object : AlertListener {
                 override fun types() = intArrayOf(AlertType.SAVE_RESUME_DATA.swig(), AlertType.SAVE_RESUME_DATA_FAILED.swig())
@@ -108,8 +132,21 @@ class TorrentTransferEngine(private val context: Context, private val capacity: 
             }
             session.addListener(listener)
             torrent.unsetFlags(TorrentFlags.AUTO_MANAGED)
-            torrent.prioritizeFiles(priorities)
             session.applySettings(SettingsPack().downloadRateLimit(AppRepositories.torrentRateLimit(context)))
+            torrent.setUploadLimit(selection.policy.rateKiB * 1024)
+            val preview = PreviewSource(torrent, info, directory, contents.files, selection.selected)
+            TorrentPreviews.attach(id, preview)
+            var playing: Int? = null
+            fun applyPlayback() {
+                val prioritiesNow = filePriorities()
+                val index = playing
+                if (index != null) prioritiesNow[index] = Priority.SEVEN
+                if (index != null || selection.policy.sequential) {
+                    torrent.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                } else torrent.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                torrent.prioritizeFiles(prioritiesNow)
+            }
+            applyPlayback()
             torrent.resume()
             repository.transition(id, DownloadState.DOWNLOADING, now())
             var checkpointAt = System.currentTimeMillis()
@@ -118,6 +155,34 @@ class TorrentTransferEngine(private val context: Context, private val capacity: 
                 if (pauseRequested()) throw CancellationException("Torrent paused")
                 val record = repository.get(id) ?: return@withContext
                 if (record.state !in setOf(DownloadState.CONNECTING, DownloadState.DOWNLOADING)) return@withContext
+                val updated = torrentLock(id).withLock { store.selection(id) }
+                if (updated.policy.generation != selection.policy.generation) {
+                    val previous = selection
+                    selection = updated
+                    if (!info.isPrivate && previous.policy.trackers != updated.policy.trackers) replaceTrackers()
+                    torrent.setUploadLimit(selection.policy.rateKiB * 1024)
+                    selectedFiles = contents.files.filter { it.index in selection.selected }
+                    preview.select(selection.selected)
+                    playing = preview.active()?.file?.index
+                    applyPlayback()
+                    delay(100)
+                    continue
+                }
+                if (updated.policy.recheck) {
+                    preview.stop()
+                    torrent.forceRecheck()
+                    store.updateSelection(id) { latest ->
+                        if (latest.policy.generation != updated.policy.generation) latest
+                        else latest.copy(policy = latest.policy.copy(recheck = false))
+                    }
+                    delay(500)
+                    continue
+                }
+                val requested = preview.active()?.file?.index
+                if (playing != requested) {
+                    playing = requested
+                    applyPlayback()
+                }
                 val status = torrent.status(true)
                 val error = status.errorCode()
                 check(error.value() == 0) { "Torrent error: ${error.message()}" }
@@ -127,12 +192,17 @@ class TorrentTransferEngine(private val context: Context, private val capacity: 
                 if (!checking) {
                     verifiedFiles = selectedFiles.associate { it.index to progress.getOrElse(it.index) { 0L }.coerceIn(0L, it.size) }
                     verified = verifiedFiles.values.sum()
-                    if (verified < record.downloadedBytes) repository.alignDownloadedBytes(id, verified, now())
-                    if (verified != record.downloadedBytes) repository.updateProgress(id, verified, now())
+                    torrentLock(id).withLock {
+                        if (store.selection(id).policy.generation == updated.policy.generation) {
+                            if (verified < record.downloadedBytes) repository.alignDownloadedBytes(id, verified, now())
+                            else if (verified > record.downloadedBytes) repository.updateProgress(id, verified, now())
+                        }
+                    }
                 }
-                val seed = store.selection(id).seed
+                val uploaded = status.allTimeUpload()
+                val seed = updated.seed && !updated.policy.reached(uploaded, verified, status.finishedDuration())
                 TorrentRuntime.update(id, TorrentTelemetry(status.numPeers(), status.numSeeds(), status.downloadRate(),
-                    status.uploadRate(), status.totalPayloadUpload(), if (verified > 0) status.totalPayloadUpload().toDouble() / verified else 0.0,
+                    status.uploadRate(), uploaded, if (verified > 0) uploaded.toDouble() / verified else 0.0,
                     seeding = complete && seed, checking = checking,
                     fileProgress = selectedFiles.associate { it.index to progress.getOrElse(it.index) { 0L }.coerceIn(0L, it.size) },
                     peerDetails = torrent.peerInfo().take(200).map { TorrentPeer(it.ip(), it.client(), it.downSpeed(), it.upSpeed(), it.progress()) },
@@ -140,15 +210,20 @@ class TorrentTransferEngine(private val context: Context, private val capacity: 
                 torrent.setDownloadLimit(com.espitman.sdm.data.DownloadGroups.get(context).limit(id, repository.downloads.value)?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0)
                 session.applySettings(SettingsPack().downloadRateLimit(AppRepositories.torrentRateLimit(context)))
                 if (complete && !checking && verified == record.totalBytes && !seed) {
-                    torrent.pause()
-                    check(checkpoint(true)) { "Unable to flush torrent files; resume to retry" }
-                    val published = TorrentPublisher.publish(context, record, contents, store)
-                    repository.updateDestination(id, published, record.destinationTreeUri, record.destinationDisplayLabel, record.fileName, now())
-                    repository.transition(id, DownloadState.COMPLETED, now())
-                    return@withContext
+                    torrentLock(id).withLock {
+                        if (store.selection(id) != updated) return@withLock
+                        TorrentPreviews.detach(id)
+                        torrent.pause()
+                        check(checkpoint(true)) { "Unable to flush torrent files; resume to retry" }
+                        val published = TorrentPublisher.publish(context, record, contents, store)
+                        repository.updateDestination(id, published, record.destinationTreeUri, record.destinationDisplayLabel, record.fileName, now())
+                        repository.transition(id, DownloadState.COMPLETED, now())
+                        return@withContext
+                    }
+                    continue
                 }
                 if (System.currentTimeMillis() - checkpointAt >= 5_000) {
-                    if (!checking) store.saveProgress(id, TorrentProgressCheckpoint(verified, status.totalPayloadUpload(), verifiedFiles))
+                    if (!checking) store.saveProgress(id, TorrentProgressCheckpoint(verified, uploaded, verifiedFiles))
                     checkpoint(false); checkpointAt = System.currentTimeMillis()
                 }
                 delay(500)
@@ -179,6 +254,7 @@ class TorrentTransferEngine(private val context: Context, private val capacity: 
                 repository.transition(id, DownloadState.FAILED, now(), ErrorReportSanitizer.sanitize(failure.message ?: "Torrent download failed"))
         } finally {
             withContext(NonCancellable + Dispatchers.IO) {
+                TorrentPreviews.detach(id)
                 handle?.let { torrent ->
                     runCatching {
                         torrent.pause()

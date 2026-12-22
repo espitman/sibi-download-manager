@@ -10,7 +10,7 @@ import java.io.File
 
 data class TorrentFile(val index: Int, val path: String, val size: Long)
 data class TorrentContents(val name: String, val magnet: String, val metadata: ByteArray, val files: List<TorrentFile>)
-data class TorrentSelection(val selected: Set<Int>, val seed: Boolean = false, val published: Map<Int, String> = emptyMap(), val rootDocument: String? = null)
+data class TorrentSelection(val selected: Set<Int>, val seed: Boolean = false, val published: Map<Int, String> = emptyMap(), val rootDocument: String? = null, val policy: TorrentPolicy = TorrentPolicy())
 data class TorrentProgressCheckpoint(val downloaded: Long, val uploaded: Long, val files: Map<Int, Long>)
 
 class TorrentStore(context: Context) {
@@ -49,12 +49,13 @@ class TorrentStore(context: Context) {
             require(rows.keys == selection(id).selected)
         }
     }.getOrNull()
-    fun selection(id: String): TorrentSelection {
+    fun selection(id: String): TorrentSelection = synchronized(lock) {
         val json = JSONObject(String(AtomicFile(File(directory(id), "selection.json")).readFully(), Charsets.UTF_8))
         val array = json.getJSONArray("selected")
         val published = json.optJSONObject("published") ?: JSONObject()
         return TorrentSelection((0 until array.length()).map { array.getInt(it) }.toSet(), json.optBoolean("seed"),
-            published.keys().asSequence().associate { it.toInt() to published.getString(it) }, json.optString("rootDocument").takeIf { it.isNotEmpty() && it != "null" })
+            published.keys().asSequence().associate { it.toInt() to published.getString(it) }, json.optString("rootDocument").takeIf { it.isNotEmpty() && it != "null" },
+            TorrentPolicy.read(json.optJSONObject("policy") ?: JSONObject()))
     }
     fun updateSelection(id: String, change: (TorrentSelection) -> TorrentSelection): TorrentSelection = synchronized(lock) {
         change(selection(id)).also { saveSelection(id, it) }
@@ -71,7 +72,9 @@ class TorrentStore(context: Context) {
     }
     fun saveSelection(id: String, selection: TorrentSelection) = synchronized(lock) {
         atomicWrite(File(directory(id), "selection.json"), JSONObject().put("selected", JSONArray(selection.selected.sorted()))
+            .put("policy", selection.policy.json())
             .put("rootDocument", selection.rootDocument).put("seed", selection.seed).put("published", JSONObject(selection.published.mapKeys { it.key.toString() })).toString().toByteArray())
+        changes.value++
     }
     fun remove(id: String) { directory(id).deleteRecursively() }
     private fun atomicWrite(file: File, bytes: ByteArray) {
@@ -81,6 +84,8 @@ class TorrentStore(context: Context) {
     }
     companion object {
         private val lock = Any()
+        private val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
+        internal val revision: kotlinx.coroutines.flow.StateFlow<Long> = changes
         const val MAX_METADATA_BYTES = 8 * 1024 * 1024
         fun validateMetadataSize(size: Int) {
             require(size in 1..MAX_METADATA_BYTES) { "Choose a torrent file up to 8 MB" }

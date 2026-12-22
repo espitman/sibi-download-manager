@@ -716,3 +716,9 @@ h1,h2,h3,.logo,.stat strong,.ring strong,.torrent-total>strong,.details-metrics 
   .downloads-page>.stats .stat{flex:0 0 auto;min-width:132px;padding:12px}
   .group-picker select{flex-basis:100%}
 }
+
+.torrent-config-tabs{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);margin-bottom:14px}
+.torrent-config-tabs button[aria-selected=true]{color:var(--gold-hi);border-bottom:2px solid var(--gold);border-radius:0}
+#modal [data-settings-page][hidden]{display:none}
+#modal [data-settings-page] .field{display:flex;align-items:center;justify-content:space-between;gap:12px;overflow-wrap:anywhere;padding-block:6px}
+#modal [data-settings-page] :is(select,textarea){max-width:48%;min-width:110px}

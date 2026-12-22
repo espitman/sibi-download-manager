@@ -138,9 +138,10 @@ function renderTorrentDetails(row) {
   const heading=`<section class="panel torrent-hero">${button('Back to downloads','back','back','plain')}<div class="torrent-title"><div><h2>${escapeText(row.name)}</h2><p class="${row.state==='DOWNLOADING'?'green':'muted'}"><span class="dot ${row.state==='FAILED'?'offline':row.state==='DOWNLOADING'||row.seeding?'':'neutral'}"></span>${escapeText(row.status)}</p></div><div class="actions">${row.command?button(transferLabel(row),action,pauseAction(row)?'pause':'play',row.seeding?'danger':''):''}${!row.canCancel?'':button('Cancel','detail-cancel','close','danger')}${button('Priority','detail-priority','priority')}${button('Copy magnet','copy-magnet','link')}${button('Open folder','open-download-folder','folder')}</div></div><div class="torrent-total"><strong>${percent(row).toFixed(0)}%</strong><div class="progress"><span style="width:${percent(row)}%"></span></div><span>${size(row.downloaded)} / ${size(row.total)}</span></div><section class="details-metrics torrent-metrics">${metrics}</section><nav class="tabs torrent-detail-tabs" aria-label="Torrent details">${['overview','files','peers'].map(tab=>`<button data-torrent-tab="${tab}" class="${state.torrentTab===tab?'active':''}">${tab[0].toUpperCase()+tab.slice(1)}</button>`).join('')}</nav></section>`;
   let content=details?.error?`<section class="panel"><p class="error">${escapeText(details.error)}</p>${button('Retry','reload-torrent-details')}</section>`:!details?'<section class="panel" role="status">Loading torrent information…</section>':'';
   if(details&&!details.error) {
-    const files=torrentDetailsFiles(row,details);
+    const files=torrentDetailsFiles(row,details)+details.files.filter(f=>f.preview).map(f=>
+      `<button data-action="torrent-play" data-index="${f.index}">Preview · ${escapeText(f.path)}</button>`).join('');
     const trackers=(row.trackers?.length?row.trackers:details.trackers.map(url=>({url,verified:false}))).map(tracker=>`<li><span class="dot ${tracker.verified?'':'offline'}"></span><span>${escapeText(tracker.url)}</span><small>${tracker.verified?'Verified':'Not verified'}</small></li>`).join('');
-    const info=`<section class="panel torrent-info"><h3>Torrent info</h3><dl class="technical-list">${Object.entries({Name:details.name,Hash:details.hash,'Total size':size(details.total),'Info files':details.files.length,Ratio:Number(row.ratio||0).toFixed(2),Uploaded:size(row.uploaded),Destination:row.technical?.savePath}).map(([label,value])=>`<div><dt>${label}</dt><dd ${label==='Hash'?`title="${escapeText(value)}"`: ''}>${escapeText(label==='Hash'?String(value).slice(0,8)+'…'+String(value).slice(-8):value)}</dd></div>`).join('')}</dl><h3>Trackers</h3>${trackers?`<ul class="torrent-trackers">${trackers}</ul>`:'<p class="muted">No trackers · peer discovery uses the torrent settings</p>'}<label class="switch-row"><span><strong>Seed after completion</strong><small>Keep sharing until paused</small></span><input id="torrent-detail-seed" type="checkbox" ${details.seed?'checked':''} ${!details.canSeed||state.offline?'disabled':''}></label></section>`;
+    const info=`<section class="panel torrent-info"><h3>Torrent info</h3>${details.controls?.length?button('Torrent settings','torrent-config'):''}<dl class="technical-list">${Object.entries({Name:details.name,Hash:details.hash,'Total size':size(details.total),'Info files':details.files.length,Ratio:Number(row.ratio||0).toFixed(2),Uploaded:size(row.uploaded),Destination:row.technical?.savePath}).map(([label,value])=>`<div><dt>${label}</dt><dd ${label==='Hash'?`title="${escapeText(value)}"`: ''}>${escapeText(label==='Hash'?String(value).slice(0,8)+'…'+String(value).slice(-8):value)}</dd></div>`).join('')}</dl><h3>Trackers</h3>${trackers?`<ul class="torrent-trackers">${trackers}</ul>`:'<p class="muted">No trackers · peer discovery uses the torrent settings</p>'}<label class="switch-row"><span><strong>Seed after completion</strong><small>Share until paused or a limit is reached</small></span><input id="torrent-detail-seed" type="checkbox" ${details.seed?'checked':''} ${!details.canSeed||state.offline?'disabled':''}></label></section>`;
     content=state.torrentTab==='overview'?`<div class="torrent-overview"><div>${torrentChart(row)}${files}</div>${info}</div>`:state.torrentTab==='files'?files:`<section class="panel"><h3>Peers (${row.peers}) · Seeds (${row.seeds})</h3>${row.peerDetails?.length?`<div class="table-wrap"><table><thead><tr><th>Address</th><th>Client</th><th>Download</th><th>Upload</th><th>Progress</th></tr></thead><tbody>${row.peerDetails.map(peer=>`<tr><td>${escapeText(peer.address)}</td><td>${escapeText(peer.client)}</td><td>${speed(peer.downloadRate)}</td><td>${speed(peer.uploadRate)}</td><td>${Math.min(100,Math.max(0,peer.progress*100)).toFixed(0)}%</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">No connected peers</p>'}</section>`;
   }
   $('#app').innerHTML=shell('Torrent details',heading+content+`<section class="details-grid"><div class="panel"><h3>Speed limit</h3><p>${row.speedLimit?speed(row.speedLimit):'Unlimited'}</p>${button('Change','show-limit')}</div><div class="panel"><h3>Schedule</h3><p>${escapeText(row.scheduleSummary)}</p>${button('Change','show-schedule')}</div></section>${row.error?`<section class="panel"><p class="error">${escapeText(row.error)}</p></section>`:''}`);
@@ -151,7 +152,7 @@ async function loadTorrentDetails(id,force=false) {
   catch(error){if(authorized())state.torrentDetails.set(id,{error:error.message});}
   if(state.detail===id&&!$('#modal').open)render();
 }
-function openDetails(id) {state.detail=id;state.torrentTab='overview';render();window.scrollTo(0,0);if(state.snapshot.downloads.find(row=>row.id===id)?.torrent)loadTorrentDetails(id);}
+function openDetails(id) {state.detail=id;state.torrentTab='overview';render();window.scrollTo(0,0);if(state.snapshot.downloads.find(row=>row.id===id)?.torrent)loadTorrentDetails(id,true);}
 function fileKey(file) {return file.id+':'+file.index;}
 function displayListing(listing) {
   state.files=listing.files.concat(listing.folders||[]);
@@ -874,9 +875,9 @@ async function refresh() {
     let changed=JSON.stringify([snapshot.downloads,snapshot.settings,snapshot.tabs,snapshot.stats,snapshot.selection])!==JSON.stringify([state.snapshot?.downloads,state.snapshot?.settings,state.snapshot?.tabs,state.snapshot?.stats,state.snapshot?.selection]);
     const detail=snapshot.downloads.find(row=>row.id===state.detail&&row.torrent);
     const previousDetail=detail&&state.snapshot?.downloads.find(row=>row.id===detail.id);
-    if(detail&&previousDetail&&(detail.state!==previousDetail.state||
+    if(detail&&previousDetail&&(detail.state!==previousDetail.state||detail.torrentRevision!==previousDetail.torrentRevision||
         JSON.stringify(detail.fileProgress)!==JSON.stringify(previousDetail.fileProgress))) {
-      await loadTorrentDetails(detail.id);
+      await loadTorrentDetails(detail.id,true);
       if(revision!==state.viewRevision||state.session!==sessionAtSend)return;
     }
     const wasOffline=state.offline;
@@ -1243,6 +1244,61 @@ async function act(action,control=null) {
     const result=await api('download/link/'+encodeURIComponent(id));
     if(!authorized())return;
     await copyText(result.url);return toast('Download link copied');
+  }
+  if(action==='torrent-play'){
+    const id=state.detail,index=Number(control.dataset.index);
+    const file=state.torrentDetails.get(id).files.find(f=>f.index===index);
+    const {token}=await api('torrent/preview',{id,index});
+    showModal(escapeText(file.path),'<div class="file-preview"></div><p class="muted" role="status">Waiting for verified data…</p>');
+    const modal=$('#modal'), media=document.createElement(file.preview.startsWith('audio/')?'audio':'video');
+    const status=modal.querySelector('[role=status]');
+    media.controls=true;media.autoplay=true;
+    media.onloadedmetadata=()=>{status.hidden=true;};
+    media.onerror=()=>{status.hidden=false;status.textContent='Preview unavailable. Wait for more data or check the media format.';};
+    modal.querySelector('.file-preview').append(media);
+    media.src='/api/torrent/media/'+encodeURIComponent(id)+'/'+encodeURIComponent(token);
+    modal.addEventListener('close',()=>{
+      media.pause();media.removeAttribute('src');media.load();
+      api('torrent/preview',{id,close:token}).catch(()=>{});
+    },{once:true});
+    return;
+  }
+  if(action==='torrent-settings-tab'){
+    const modal=$('#modal');
+    modal.querySelectorAll('[data-settings-page]').forEach(page=>page.hidden=page.dataset.settingsPage!==control.dataset.tab);
+    modal.querySelectorAll('[data-settings-tab]').forEach(tab=>tab.setAttribute('aria-selected',String(tab===control)));
+    return;
+  }
+  if(action==='torrent-config'){
+    const id=state.detail;
+    await loadTorrentDetails(id,true);
+    const details=state.torrentDetails.get(id);
+    if(details.error)throw new Error(details.error);
+    const tabs=[...new Set(details.controls.map(field=>field.tab||'Files'))];
+    const nav=tabs.map((tab,i)=>`<button class="plain" data-settings-tab data-action="torrent-settings-tab" data-tab="${i}" aria-selected="${i===0}">${escapeText(tab)}</button>`).join('');
+    const pages=tabs.map((tab,i)=>{
+      const fields=details.controls.filter(field=>(field.tab||'Files')===tab).map(field=>{
+      const key=escapeText(field.key), value=escapeText(field.value);
+      const input=field.toggle
+        ? `<input type="checkbox" data-config="${key}" ${field.value==='true'?'checked':''}>`
+        : field.options
+        ? `<select data-config="${key}">${field.options.map(option=>`<option${option===field.value?' selected':''}>${escapeText(option)}</option>`).join('')}</select>`
+        : `<textarea data-config="${key}" rows="${field.lines||1}">${value}</textarea>`;
+      return `<label class="field">${escapeText(field.label)}${input}</label>`;
+      }).join('');
+      return `<section data-settings-page="${i}" ${i?'hidden':''}>${fields}</section>`;
+    }).join('');
+    showModal('Torrent settings',`<div class="torrent-config-tabs">${nav}</div>${pages}`,button('Save changes','torrent-save',null,'primary'));
+    $('#modal').dataset.torrent=id;
+    $('#modal').dataset.generation=String(details.generation);
+    return;
+  }
+  if(action==='torrent-save'){
+    const modal=$('#modal'), id=modal.dataset.torrent;
+    const draft=Object.fromEntries([...modal.querySelectorAll('[data-config]')].map(el=>[el.dataset.config,el.type==='checkbox'?el.checked:el.value]));
+    await api('torrent/configure',{id,generation:modal.dataset.generation,...draft});
+    modal.close();
+    return loadTorrentDetails(id,true);
   }
   if(action==='copy-magnet'){const details=state.torrentDetails.get(state.detail);if(!details?.magnet)throw new Error('Torrent information is unavailable');await copyText(details.magnet);return toast('Magnet link copied');}
   if(action==='reload-torrent-details')return loadTorrentDetails(state.detail,true);

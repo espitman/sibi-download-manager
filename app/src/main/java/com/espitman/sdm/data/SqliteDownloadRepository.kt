@@ -587,6 +587,11 @@ class SqliteDownloadRepository(
         }
     }
 
+    override suspend fun resizeTorrent(id: String, bytes: Long): Download = mutate(id) { current ->
+        require(current.isTorrent && current.state != DownloadState.COMPLETED && bytes >= 0)
+        current.copy(totalBytes = bytes, downloadedBytes = current.downloadedBytes.coerceAtMost(bytes))
+    }
+
     override suspend fun updateSpeedLimit(id: String, bytesPerSecond: Long?, now: Long): Download = mutate(id) { current ->
         require(bytesPerSecond == null || bytesPerSecond > 0)
         current.copy(speedLimitBytesPerSecond = bytesPerSecond, updatedAtEpochMillis = maxOf(now, current.updatedAtEpochMillis))

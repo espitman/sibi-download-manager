@@ -35,7 +35,7 @@ import com.espitman.sdm.ui.theme.*
 
 @Composable
 internal fun EdgeSheet(visible: Boolean, dismiss: () -> Unit, fixed: Boolean = false,
-    canDismiss: Boolean = true, fixedHeight: androidx.compose.ui.unit.Dp = 630.dp, content: @Composable ColumnScope.() -> Unit) {
+    canDismiss: Boolean = true, fixedHeight: androidx.compose.ui.unit.Dp = 630.dp, outlined: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = { if (canDismiss) dismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
@@ -65,6 +65,7 @@ internal fun EdgeSheet(visible: Boolean, dismiss: () -> Unit, fixed: Boolean = f
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
                 Column(Modifier.drawWithContent {
                     drawContent()
+                    if (!outlined) return@drawWithContent
                     val stroke = 1.dp.toPx()
                     val radius = 28.dp.toPx()
                     clipRect {

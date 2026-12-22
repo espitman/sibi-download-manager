@@ -1715,7 +1715,7 @@ private fun DownloadDetailsScreen(
     var cancelOpen by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
     var torrentOpen by remember { mutableStateOf(false) }
-    if (torrentOpen) TorrentDetailsSheet(download, { torrentOpen = false }, onPause)
+    if (torrentOpen) TorrentDetailsSheet(download) { torrentOpen = false }
     var refreshOpen by remember { mutableStateOf(false) }
     if (refreshOpen) RefreshDownloadLinksSheet(listOf(download), { refreshOpen = false }, onToast)
     var scheduleOpen by remember { mutableStateOf(false) }

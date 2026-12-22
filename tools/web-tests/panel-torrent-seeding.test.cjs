@@ -35,3 +35,27 @@ test('completed nonseeding torrent has no enabled resume action in the table',()
 test('offline seeding torrent cannot dispatch a table pause',()=>{
  const html=renderList(true,true);assert.match(html.split('</button>')[0],/disabled/);
 });
+
+test('Torrent settings render phone choices and forward unmodified input to Android',async()=>{
+ const app={innerHTML:'',dataset:{},open:false,close(){this.open=false;},
+   querySelectorAll:()=>[{dataset:{config:'file-1'},value:'Low'},{dataset:{config:'peers'},value:'raw'}]};
+ const c=vm.createContext({AbortSignal,document:{querySelector:()=>app,querySelectorAll:()=>[],addEventListener(){}},
+   localStorage:{getItem:()=>null},navigator:{},setTimeout,clearTimeout,setInterval(){},calls:[]});
+ vm.runInContext(source,c);
+ vm.runInContext(`
+ state.detail='abc';
+ state.torrentDetails.set('abc',{generation:2,controls:[
+ {key:'file-1',label:'<movie>',options:['Low','High'],value:'High'},
+ {key:'peers',label:'Maximum peer connections',value:'200'}]});
+ loadTorrentDetails=async()=>{};
+ showModal=(title,body)=>{globalThis.body=body;};
+ api=async(path,draft)=>calls.push({path,draft});
+ `,c);
+ await vm.runInContext("act('torrent-config')",c);
+ assert.match(c.body,/&lt;movie&gt;/);
+ assert.match(c.body,/option selected>High/);
+ assert.doesNotMatch(c.body,/Normal/);
+ await vm.runInContext("act('torrent-save')",c);
+ assert.deepEqual(JSON.parse(JSON.stringify(c.calls)),[{path:'torrent/configure',
+   draft:{id:'abc',generation:'2','file-1':'Low',peers:'raw'}}]);
+});

@@ -2,6 +2,7 @@ package com.espitman.sdm.web
 
 
 import android.content.Context
+import com.espitman.sdm.torrent.TorrentPreviews
 import com.espitman.sdm.domain.PanelControl
 import com.espitman.sdm.torrent.TorrentResolver
 import com.espitman.sdm.torrent.TorrentStore
@@ -132,6 +133,46 @@ class WebAppBridge(context: Context) {
             request.method == "GET" && request.path.startsWith("/api/torrent/details/") -> {
                 val id = request.path.removePrefix("/api/torrent/details/")
                 WebRouter.json(value = torrentCommands.details(id))
+            }
+            request.method == "POST" && request.path == "/api/torrent/preview" -> {
+                val body = WebRouter.body(request)
+                val source = TorrentPreviews.source(body.getString("id"))
+                if (body.has("close")) {
+                    source.close(browser.id, body.getString("close"))
+                    WebRouter.json(value = JSONObject().put("ok", true))
+                } else {
+                    val playback = source.start(body.getInt("index"), browser.id)
+                    WebRouter.json(value = JSONObject().put("token", playback.token))
+                }
+            }
+            request.method == "GET" && request.path.startsWith("/api/torrent/media/") -> {
+                val (id, token) = request.path.removePrefix("/api/torrent/media/").split('/')
+                val playback = TorrentPreviews.source(id).get(browser.id, token)
+                val range = request.headers["range"]
+                val span = WebFileRange.parse(range, playback.file.size)
+                    ?: return LanHttpServer.Response(416, headers = mapOf("Content-Range" to "bytes */${playback.file.size}"))
+                val headers = mutableMapOf("Accept-Ranges" to "bytes", "Cache-Control" to "no-store")
+                if (range != null) headers["Content-Range"] = "bytes ${span.start}-${span.end}/${playback.file.size}"
+                LanHttpServer.Response(if (range == null) 200 else 206,
+                    requireNotNull(com.espitman.sdm.torrent.previewMime(playback.file.path)),
+                    headers = headers, length = span.length, stream = object : java.io.InputStream() {
+                        private var position = span.start
+                        override fun read(): Int {
+                            val one = ByteArray(1)
+                            return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 255
+                        }
+                        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                            if (WebPanelRuntime.access.browsers.value.none { it.id == browser.id }) throw AccessDenied()
+                            if (position > span.end) return -1
+                            return playback.read(position, buffer, offset, minOf(length.toLong(), span.end - position + 1).toInt())
+                                .also { if (it > 0) position += it }
+                        }
+                    })
+            }
+            request.method == "POST" && request.path == "/api/torrent/configure" -> {
+                val body = WebRouter.body(request)
+                torrentCommands.configure(body.getString("id"), body)
+                WebRouter.json(value = JSONObject().put("ok", true))
             }
             request.method == "POST" && request.path == "/api/torrent/seed" -> {
                 val body = WebRouter.body(request)

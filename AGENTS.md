@@ -24,7 +24,10 @@
 
 ## Design fidelity is mandatory
 
-- The Open Design prototype at `/Users/espitman/Library/Application Support/Open Design/namespaces/release-stable/data/projects/13ab3c0f-1414-409f-934f-981d4a24c89f/index.html` is the single visual and interaction source of truth.
+- Use the live Android Settings tab as the visual standard for all new and changed app UI unless the user explicitly specifies otherwise. Preserve approved layouts and navigation. For shared visual styles, Settings takes precedence over conflicting mockups and prototype values.
+- Reuse the Settings components and theme tokens for typography, colors, icons, switches, cards, dividers, spacing, corner radii, states and actions. Extract shared components where needed. Do not fork styles or hardcode substitutes. Compare the result against Settings on the same device, theme and font scale.
+
+- The Open Design prototype at `/Users/espitman/Library/Application Support/Open Design/namespaces/release-stable/data/projects/13ab3c0f-1414-409f-934f-981d4a24c89f/index.html` is the reference for layouts, interactions and visual details not covered by the Settings standard above.
 - Every implemented screen, component, sheet, dialog, control, state, animation, string, icon, font, color, radius, size, spacing, safe-area inset, and interaction must match that reference pixel for pixel.
 - Do not substitute generic Android or Material UI when the reference contains a custom design.
 - Do not add behavior or visual elements that are absent from the reference unless the user explicitly requests them.
