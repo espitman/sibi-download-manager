@@ -42,7 +42,19 @@ class SaveLocationCoordinatorTest {
         val resolved = coordinator.resolveForNewDownload()
         assertNull(resolved.recovery)
         assertEquals(ActiveSaveLocation.AppSpecific(), resolved.location)
-        assertEquals(SaveLocationLabels.DEFAULT, resolved.displayLabel)
+        assertEquals("App / Downloads", resolved.displayLabel)
+    }
+
+    @Test
+    fun sharedFolderShowsTheRealPathAndSurvivesTemporaryLossOfAccess() {
+        val uri = treeUri + "%2FSDM"
+        store.persistUserTree(uri, "SDM")
+        assertEquals("/Download/SDM", coordinator.current().displayLabel)
+        assertEquals(SaveLocationRecovery.PermissionRevoked, coordinator.validatePersisted())
+        grants.granted.add(uri)
+        trees.inspections[uri] = UserTreeInspection(UserTreeState.Writable, "SDM")
+        assertEquals(uri, coordinator.resolveForNewDownload().treeUri)
+        assertNull(coordinator.validatePersisted())
     }
 
     @Test
@@ -57,18 +69,18 @@ class SaveLocationCoordinatorTest {
     }
 
     @Test
-    fun revokedGrantClearsTheSetting() {
+    fun revokedGrantPreservesSelection() {
         store.persistUserTree(treeUri, "Download")
         trees.inspections[treeUri] = UserTreeInspection(UserTreeState.Writable, "Download")
         val resolved = coordinator.resolveForNewDownload()
         assertEquals(SaveLocationRecovery.PermissionRevoked, resolved.recovery)
-        assertEquals(ActiveSaveLocation.AppSpecific(), resolved.location)
-        assertNull(store.read().treeUri)
-        assertEquals(SaveLocationLabels.DEFAULT, store.read().displayLabel)
+        assertEquals(ActiveSaveLocation.UserTree(treeUri, "Download"), resolved.location)
+        assertEquals(treeUri, store.read().treeUri)
+        assertEquals("Download", store.read().displayLabel)
     }
 
     @Test
-    fun providerRevocationClearsTheSettingAndReleasesThePersistedGrant() {
+    fun providerRevocationPreservesSelection() {
         store.persistUserTree(treeUri, "Download")
         grants.granted.add(treeUri)
         trees.inspections[treeUri] = UserTreeInspection(UserTreeState.PermissionRevoked, "Download")
@@ -76,25 +88,25 @@ class SaveLocationCoordinatorTest {
         val resolved = coordinator.resolveForNewDownload()
 
         assertEquals(SaveLocationRecovery.PermissionRevoked, resolved.recovery)
-        assertEquals(ActiveSaveLocation.AppSpecific(), resolved.location)
-        assertNull(store.read().treeUri)
-        assertFalse(grants.granted.contains(treeUri))
+        assertEquals(ActiveSaveLocation.UserTree(treeUri, "Download"), resolved.location)
+        assertEquals(treeUri, store.read().treeUri)
+        assertTrue(grants.granted.contains(treeUri))
     }
 
     @Test
-    fun deletedTreeClearsTheSettingAndReleasesTheGrant() {
+    fun deletedTreePreservesSelection() {
         store.persistUserTree(treeUri, "Download")
         grants.granted.add(treeUri)
         trees.inspections[treeUri] = UserTreeInspection(UserTreeState.Missing)
         val resolved = coordinator.resolveForNewDownload()
         assertEquals(SaveLocationRecovery.TreeDeleted, resolved.recovery)
-        assertNull(store.read().treeUri)
-        assertFalse(grants.granted.contains(treeUri))
-        assertNull(coordinator.validatePersisted())
+        assertEquals(treeUri, store.read().treeUri)
+        assertTrue(grants.granted.contains(treeUri))
+        assertEquals(SaveLocationRecovery.TreeDeleted, coordinator.validatePersisted())
     }
 
     @Test
-    fun unavailableProviderAndUnwritableTreesFallback() {
+    fun unavailableProviderAndUnwritableTreesReportErrors() {
         store.persistUserTree(treeUri, "Download")
         grants.granted.add(treeUri)
         trees.inspections[treeUri] = UserTreeInspection(UserTreeState.ProviderUnavailable)
@@ -107,15 +119,15 @@ class SaveLocationCoordinatorTest {
     }
 
     @Test
-    fun invalidStoredUriClearsTheSetting() {
+    fun invalidStoredUriPreservesSelection() {
         val prefs = InMemoryPreferences()
         prefs.edit().putString(SaveLocationStore.KEY_TREE_URI, "file:///Download").apply()
         val invalidStore = SaveLocationStore(prefs)
         val invalidCoordinator = SaveLocationCoordinator(invalidStore, grants, trees)
         val resolved = invalidCoordinator.resolveForNewDownload()
         assertEquals(SaveLocationRecovery.InvalidUri, resolved.recovery)
-        assertNull(invalidStore.read().treeUri)
-        assertEquals(SaveLocationLabels.DEFAULT, invalidStore.read().displayLabel)
+        assertEquals("file:///Download", invalidStore.read().treeUri)
+        assertEquals(SaveLocationRecovery.InvalidUri, invalidCoordinator.validatePersisted())
     }
 
     @Test

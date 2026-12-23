@@ -23,10 +23,10 @@ class SaveLocationStore internal constructor(private val preferences: SharedPref
     fun read(): PersistedSaveLocation {
         val treeUri = preferences.getString(KEY_TREE_URI, null)?.trim()?.takeIf { it.isNotEmpty() }
         val label = preferences.getString(KEY_LABEL, null)?.trim()?.takeIf { it.isNotEmpty() }
-            ?: SaveLocationLabels.DEFAULT
+
         return PersistedSaveLocation(
             treeUri = treeUri,
-            displayLabel = if (treeUri == null) preferences.getString("app_download_folder_name", null)?.let { "App / $it" } ?: SaveLocationLabels.DEFAULT else label,
+            displayLabel = if (treeUri == null) preferences.getString("app_download_folder_name", null)?.let { "App / $it" } ?: SaveLocationLabels.DEFAULT else SaveLocationLabels.defaultFolderLabel(treeUri, label),
         )
     }
 
@@ -34,7 +34,7 @@ class SaveLocationStore internal constructor(private val preferences: SharedPref
     fun persistUserTree(treeUri: String, displayLabel: String) {
         val valid = StorageAccessPolicy.validateTreeUri(treeUri) as? TreeUriValidation.Valid
             ?: error("Save location requires a valid OpenDocumentTree URI")
-        val label = displayLabel.trim().ifEmpty { SaveLocationLabels.SELECTED_FOLDER_FALLBACK }
+        val label = SaveLocationLabels.defaultFolderLabel(valid.uriString, displayLabel)
         preferences.edit()
             .putString(KEY_TREE_URI, valid.uriString)
             .putString(KEY_LABEL, label)

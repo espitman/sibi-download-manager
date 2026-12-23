@@ -26,11 +26,11 @@ sealed interface ActiveSaveLocation {
 }
 
 enum class SaveLocationRecovery(val message: String) {
-    InvalidUri("Save location is invalid. Using the app Downloads folder."),
-    PermissionRevoked("Folder access was revoked. Using the app Downloads folder."),
-    TreeDeleted("Selected folder was deleted. Using the app Downloads folder."),
-    ProviderUnavailable("Selected folder is unavailable. Using the app Downloads folder."),
-    NotWritable("Could not write to the selected folder. Using the app Downloads folder."),
+    InvalidUri("Save location is invalid. Choose a writable folder in Settings."),
+    PermissionRevoked("Folder access was revoked. Choose a writable folder in Settings."),
+    TreeDeleted("Selected folder was deleted. Choose a writable folder in Settings."),
+    ProviderUnavailable("Selected folder is unavailable. Choose a writable folder in Settings."),
+    NotWritable("Could not write to the selected folder. Choose a writable folder in Settings."),
 }
 
 data class ResolvedSaveLocation(

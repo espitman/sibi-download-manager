@@ -7,9 +7,9 @@ class SaveLocationCoordinator(
 ) {
     fun current(): PersistedSaveLocation = store.read()
 
-    fun validatePersisted(): SaveLocationRecovery? = resolve(persistRecovery = true).recovery
+    fun validatePersisted(): SaveLocationRecovery? = resolve().recovery
 
-    fun resolveForNewDownload(): ResolvedSaveLocation = resolve(persistRecovery = true)
+    fun resolveForNewDownload(): ResolvedSaveLocation = resolve()
 
     fun applyPickerResult(
         resultCode: Int,
@@ -43,12 +43,12 @@ class SaveLocationCoordinator(
         if (!previous.isNullOrBlank() && previous != treeUri) {
             grants.releaseReadWrite(previous)
         }
-        val label = SaveLocationLabels.fromTree(treeUri, inspection.displayName)
+        val label = SaveLocationLabels.defaultFolderLabel(treeUri, inspection.displayName)
         store.persistUserTree(treeUri, label)
         return SaveLocationPickerResult.Accepted(label)
     }
 
-    private fun resolve(persistRecovery: Boolean): ResolvedSaveLocation {
+    private fun resolve(): ResolvedSaveLocation {
         val persisted = store.read()
         if (persisted.treeUri.isNullOrBlank()) {
             return ResolvedSaveLocation.appSpecific(persisted.displayLabel)
@@ -57,11 +57,10 @@ class SaveLocationCoordinator(
             StorageLocation.AppSpecificDownloads ->
                 ResolvedSaveLocation.appSpecific(persisted.displayLabel)
             is StorageLocation.InvalidConfiguredUri ->
-                recover(SaveLocationRecovery.InvalidUri, persistRecovery)
+                unavailable(persisted, SaveLocationRecovery.InvalidUri)
             is StorageLocation.UserSelectedTree -> resolveUserTree(
                 classified.uriString,
                 persisted.displayLabel,
-                persistRecovery,
             )
         }
     }
@@ -69,7 +68,6 @@ class SaveLocationCoordinator(
     private fun resolveUserTree(
         treeUri: String,
         storedLabel: String,
-        persistRecovery: Boolean,
     ): ResolvedSaveLocation {
         // An unplugged volume must keep its selection and persisted grant across app restarts.
         if (ExternalStorageVolume.isRemovableTree(treeUri)) {
@@ -78,7 +76,7 @@ class SaveLocationCoordinator(
             })
         }
         if (!grants.hasReadWrite(treeUri)) {
-            return recover(SaveLocationRecovery.PermissionRevoked, persistRecovery)
+            return unavailable(PersistedSaveLocation(treeUri, storedLabel), SaveLocationRecovery.PermissionRevoked)
         }
         val inspection = trees.inspect(treeUri)
         val recovery = when (inspection.state) {
@@ -89,26 +87,20 @@ class SaveLocationCoordinator(
             UserTreeState.NotWritable -> SaveLocationRecovery.NotWritable
         }
         if (recovery != null) {
-            return recover(recovery, persistRecovery)
+            return unavailable(PersistedSaveLocation(treeUri, storedLabel), recovery)
         }
         val label = storedLabel.trim().ifEmpty {
-            SaveLocationLabels.fromTree(treeUri, inspection.displayName)
+            SaveLocationLabels.defaultFolderLabel(treeUri, inspection.displayName)
         }
         return ResolvedSaveLocation.userTree(treeUri, label)
     }
 
-    private fun recover(
-        reason: SaveLocationRecovery,
-        persistRecovery: Boolean,
-    ): ResolvedSaveLocation {
-        if (persistRecovery && !FolderRenameCoordinator.operationPending) {
-            val previous = store.read().treeUri
-            if (!previous.isNullOrBlank()) {
-                grants.releaseReadWrite(previous)
-            }
-            store.persistAppSpecific()
-        }
-        return ResolvedSaveLocation.appSpecific(recovery = reason)
+    // A temporary provider failure must not discard the user's selection or grant.
+    private fun unavailable(current: PersistedSaveLocation, reason: SaveLocationRecovery): ResolvedSaveLocation {
+        return ResolvedSaveLocation(
+            ActiveSaveLocation.UserTree(requireNotNull(current.treeUri), current.displayLabel),
+            recovery = reason,
+        )
     }
 
     private fun messageFor(state: UserTreeState): String = when (state) {

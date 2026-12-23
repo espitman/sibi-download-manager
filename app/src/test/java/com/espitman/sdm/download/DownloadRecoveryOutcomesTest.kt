@@ -139,7 +139,7 @@ class DownloadRecoveryOutcomesTest {
     }
 
     @Test
-    fun revokedTreeGrantPublishesLocallyAndClearsTheSaveLocation() = runBlocking {
+    fun revokedTreeGrantKeepsDestinationAndDoesNotReportCompletion() = runBlocking {
         val payload = ByteArray(32) { 5 }
         server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(payload)))
         val treeUri = "content://com.android.externalstorage.documents/tree/primary%3ADownload"
@@ -169,15 +169,12 @@ class DownloadRecoveryOutcomesTest {
             ),
         ).executeTransfer("revoked", server.url("/revoked.bin").toString(), File(tempDir, "revoked.part"), repo)
 
-        val completed = repo.get("revoked")!!
-        assertEquals(DownloadState.COMPLETED, completed.state)
-        assertNull(completed.destinationTreeUri)
-        assertTrue(completed.destinationPath!!.startsWith(appDir.absolutePath))
-        assertArrayEquals(payload, File(completed.destinationPath!!).readBytes())
-        assertNull(store.read().treeUri)
-        val recoveredLocation = coordinator.resolveForNewDownload()
-        assertTrue(recoveredLocation.location is ActiveSaveLocation.AppSpecific)
-        assertNull(recoveredLocation.recovery)
+        val failed = repo.get("revoked")!!
+        assertEquals(DownloadState.FAILED, failed.state)
+        assertEquals(treeUri, failed.destinationTreeUri)
+        assertArrayEquals(payload, destFile.readBytes())
+        assertEquals(treeUri, store.read().treeUri)
+        assertTrue(appDir.list().orEmpty().isEmpty())
     }
 
     @Test

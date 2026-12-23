@@ -4,9 +4,6 @@ import com.espitman.sdm.domain.Download
 import com.espitman.sdm.network.DownloadFilenameResolver
 import java.io.File
 import java.io.IOException
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 data class PublishedDownloadDestination(
     val destinationPath: String,
@@ -46,78 +43,34 @@ class SafDownloadDestinationPublisher(
         }
         val inspection = trees.inspectDirectory(treeUri, download.destinationParentDocumentUri)
         if (inspection.state != UserTreeState.Writable) {
-            if (download.destinationParentDocumentUri != null) throw IOException("Selected destination folder is unavailable. Restore access on your phone")
-            return fallbackToAppPrivate(localFile, treeUri)
+            if (ExternalStorageVolume.isRemovableTree(treeUri)) throw IOException("Waiting for USB")
+            throw IOException("Selected destination folder is unavailable. Restore access on your phone")
         }
-        return try {
-            val uniqueName = uniqueTreeName(download.fileName, inspection.childDisplayNames)
-            val created = trees.createFileInDirectory(
-                treeUri = treeUri,
-                parentDocumentUri = download.destinationParentDocumentUri,
-                mimeType = download.mimeType ?: "application/octet-stream",
-                displayName = uniqueName,
-            )
-            try {
-                CopyProgress.track(download.id) { report ->
-                    trees.writeWithProgress(created.documentUri, localFile, report)
-                }
-            } catch (error: IOException) {
-                trees.deleteDocument(created.documentUri)
-                throw error
-            }
-            if (!localFile.delete() && localFile.exists()) {
-                localFile.deleteOnExit()
-            }
-            PublishedDownloadDestination(
-                destinationPath = created.documentUri,
-                destinationTreeUri = treeUri,
-                destinationDisplayLabel = download.destinationDisplayLabel
-                    ?: SaveLocationLabels.fromTree(treeUri, inspection.displayName),
-                fileName = uniqueName,
-            )
-        } catch (error: IOException) {
-            if (download.destinationParentDocumentUri != null) throw error
-            fallbackToAppPrivate(localFile, treeUri)
-        }
-    }
-
-    private fun fallbackToAppPrivate(
-        localFile: File,
-        failedTreeUri: String,
-    ): PublishedDownloadDestination {
-        if (ExternalStorageVolume.isRemovableTree(failedTreeUri)) throw IOException("Waiting for USB")
-        val current = coordinator.current().treeUri
-        if (current.isNullOrBlank() || current == failedTreeUri) {
-            coordinator.validatePersisted()
-        }
-        val promoted = promoteToAppSpecific(localFile)
-        return PublishedDownloadDestination(
-            destinationPath = promoted.absolutePath,
-            destinationTreeUri = null,
-            destinationDisplayLabel = null,
-            fileName = promoted.name,
+        val uniqueName = uniqueTreeName(download.fileName, inspection.childDisplayNames)
+        val created = trees.createFileInDirectory(
+            treeUri = treeUri,
+            parentDocumentUri = download.destinationParentDocumentUri,
+            mimeType = download.mimeType ?: "application/octet-stream",
+            displayName = uniqueName,
         )
-    }
-
-    private fun promoteToAppSpecific(localFile: File): File {
-        val appDir = appSpecificDirectory()
-        if (!appDir.exists()) appDir.mkdirs()
-        val parent = localFile.parentFile
-        if (parent != null && parent.canonicalFile == appDir.canonicalFile) {
-            return localFile
-        }
-        val occupied = appDir.list()?.toSet().orEmpty()
-        val uniqueName = uniqueOccupiedName(localFile.name, occupied)
-        val target = File(appDir, uniqueName)
-        if (target.exists()) {
-            throw IOException("Destination already exists: ${target.path}")
-        }
         try {
-            Files.move(localFile.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(localFile.toPath(), target.toPath())
+            CopyProgress.track(download.id) { report ->
+                trees.writeWithProgress(created.documentUri, localFile, report)
+            }
+        } catch (error: IOException) {
+            trees.deleteDocument(created.documentUri)
+            throw error
         }
-        return target
+        if (!localFile.delete() && localFile.exists()) {
+            localFile.deleteOnExit()
+        }
+        return PublishedDownloadDestination(
+            destinationPath = created.documentUri,
+            destinationTreeUri = treeUri,
+            destinationDisplayLabel = download.destinationDisplayLabel
+                ?: SaveLocationLabels.fromTree(treeUri, inspection.displayName),
+            fileName = uniqueName,
+        )
     }
 
     internal fun removableDestinationUnavailable(download: Download): Boolean {

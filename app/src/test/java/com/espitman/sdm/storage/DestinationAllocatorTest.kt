@@ -67,7 +67,7 @@ class DestinationAllocatorTest {
     }
 
     @Test
-    fun userTreeAllocatorFallsBackWhenTheTreeIsGone() {
+    fun userTreeAllocatorBlocksWhenTheTreeIsGone() {
         val store = SaveLocationStore(InMemoryPreferences())
         val grants = FakeTreeUriGrantStore()
         val trees = FakeUserTreeAccess()
@@ -79,10 +79,12 @@ class DestinationAllocatorTest {
             appSpecificDirectory = { tempDir },
             trees = trees,
         )
-        val allocated = allocator.allocate("clip.bin")
-        assertEquals("clip.bin", allocated.fileName)
-        assertNull(allocated.destinationTreeUri)
-        assertEquals(File(tempDir, "clip.bin").absolutePath, allocated.destinationPath)
-        assertNull(store.read().treeUri)
+        repeat(2) {
+            val failure = runCatching { allocator.allocate("clip.bin") }.exceptionOrNull()
+            assertTrue(failure is java.io.IOException)
+            assertEquals(SaveLocationRecovery.TreeDeleted.message, failure?.message)
+            assertEquals(treeUri, store.read().treeUri)
+            assertTrue(tempDir.list().orEmpty().isEmpty())
+        }
     }
 }

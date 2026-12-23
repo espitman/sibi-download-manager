@@ -115,7 +115,7 @@ class SafDownloadDestinationPublisherTest {
     }
 
     @Test
-    fun missingTreePromotesTheLocalFileAndClearsTheMatchingSetting() {
+    fun missingTreeKeepsTheStagedFileAndSelection() {
         val stagingDir = File(tempDir, SaveLocationDestinationAllocator.STAGING_DIRECTORY_NAME).apply { mkdirs() }
         val local = File(stagingDir, "keep.bin").apply { writeText("kept") }
         val store = SaveLocationStore(InMemoryPreferences())
@@ -129,28 +129,19 @@ class SafDownloadDestinationPublisherTest {
             coordinator = SaveLocationCoordinator(store, grants, trees),
             appSpecificDirectory = { tempDir },
         )
-        val published = publisher.afterLocalFinalize(
-            record(
-                destinationPath = local.absolutePath,
-                destinationTreeUri = treeUri,
-                destinationDisplayLabel = "Download",
-                fileName = "keep.bin",
-            ),
-            local,
-        )
-        val promoted = File(tempDir, "keep.bin")
-        assertEquals(promoted.absolutePath, published.destinationPath)
-        assertNull(published.destinationTreeUri)
-        assertNull(published.destinationDisplayLabel)
-        assertEquals("keep.bin", published.fileName)
-        assertTrue(promoted.isFile)
-        assertEquals("kept", promoted.readText())
-        assertFalse(local.exists())
-        assertNull(store.read().treeUri)
+        val failure = runCatching {
+            publisher.afterLocalFinalize(
+                record(destinationPath = local.path, destinationTreeUri = treeUri, fileName = local.name),
+                local,
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is IOException)
+        assertEquals("kept", local.readText())
+        assertEquals(treeUri, store.read().treeUri)
     }
 
     @Test
-    fun revokedTreePromotesCompletedBytesToAppSpecificStorage() {
+    fun revokedTreePreservesStagedBytesAndDestination() {
         val stagingDir = File(tempDir, SaveLocationDestinationAllocator.STAGING_DIRECTORY_NAME).apply { mkdirs() }
         val local = File(stagingDir, "revoked.bin").apply { writeText("completed payload") }
         val store = SaveLocationStore(InMemoryPreferences())
@@ -165,28 +156,25 @@ class SafDownloadDestinationPublisherTest {
             appSpecificDirectory = { tempDir },
         )
 
-        val published = publisher.afterLocalFinalize(
-            record(
-                destinationPath = local.absolutePath,
-                destinationTreeUri = treeUri,
-                destinationDisplayLabel = "Download",
-                fileName = "revoked.bin",
-            ),
-            local,
-        )
-
-        val promoted = File(tempDir, "revoked.bin")
-        assertEquals(promoted.absolutePath, published.destinationPath)
-        assertNull(published.destinationTreeUri)
-        assertNull(published.destinationDisplayLabel)
-        assertEquals("completed payload", promoted.readText())
-        assertFalse(local.exists())
-        assertNull(store.read().treeUri)
-        assertFalse(grants.granted.contains(treeUri))
+        val failure = runCatching {
+            publisher.afterLocalFinalize(
+                record(
+                    destinationPath = local.absolutePath,
+                    destinationTreeUri = treeUri,
+                    destinationDisplayLabel = "Download",
+                    fileName = "revoked.bin",
+                ),
+                local,
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is IOException)
+        assertEquals("completed payload", local.readText())
+        assertEquals(treeUri, store.read().treeUri)
+        assertTrue(grants.granted.contains(treeUri))
     }
 
     @Test
-    fun writeFailureDeletesTheCreatedDocumentAndFallsBack() {
+    fun writeFailureDeletesOnlyTheIncompleteDocument() {
         val stagingDir = File(tempDir, SaveLocationDestinationAllocator.STAGING_DIRECTORY_NAME).apply { mkdirs() }
         val local = File(stagingDir, "fail.bin").apply { writeText("data") }
         val store = SaveLocationStore(InMemoryPreferences())
@@ -201,18 +189,19 @@ class SafDownloadDestinationPublisherTest {
             coordinator = SaveLocationCoordinator(store, grants, trees),
             appSpecificDirectory = { tempDir },
         )
-        val published = publisher.afterLocalFinalize(
-            record(
-                destinationPath = local.absolutePath,
-                destinationTreeUri = treeUri,
-                fileName = "fail.bin",
-            ),
-            local,
-        )
-        assertEquals(File(tempDir, "fail.bin").absolutePath, published.destinationPath)
-        assertNull(published.destinationTreeUri)
+        val failure = runCatching {
+            publisher.afterLocalFinalize(
+                record(
+                    destinationPath = local.absolutePath,
+                    destinationTreeUri = treeUri,
+                    fileName = "fail.bin",
+                ),
+                local,
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is IOException)
         assertEquals(listOf("content://created/fail.bin"), trees.deleted)
-        assertTrue(File(tempDir, "fail.bin").isFile)
+        assertEquals("data", local.readText())
     }
 
     @Test
@@ -232,14 +221,17 @@ class SafDownloadDestinationPublisherTest {
             coordinator = SaveLocationCoordinator(store, grants, trees),
             appSpecificDirectory = { tempDir },
         )
-        publisher.afterLocalFinalize(
-            record(
-                destinationPath = local.absolutePath,
-                destinationTreeUri = treeUri,
-                fileName = "old.bin",
-            ),
-            local,
-        )
+        val failure = runCatching {
+            publisher.afterLocalFinalize(
+                record(
+                    destinationPath = local.absolutePath,
+                    destinationTreeUri = treeUri,
+                    fileName = "old.bin",
+                ),
+                local,
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is IOException)
         assertEquals(otherTree, store.read().treeUri)
         assertEquals("Movies", store.read().displayLabel)
     }

@@ -311,8 +311,8 @@ class StorageAccessRegressionTest {
 
         grants.granted.remove(treeUri())
         assertEquals(SaveLocationRecovery.PermissionRevoked, coordinator.validatePersisted())
-        assertNull(store.read().treeUri)
-        assertEquals(SaveLocationLabels.DEFAULT, store.read().displayLabel)
+        assertEquals(treeUri(), store.read().treeUri)
+        assertEquals("SDM Test Documents", store.read().displayLabel)
         assertTrue(documentExists(created))
         assertEquals("locked.bin", repository.get("locked")!!.fileName)
 
@@ -341,10 +341,8 @@ class StorageAccessRegressionTest {
         persistGrantedTree()
         val namesBeforeInaccessibleWrite = childDisplayNames()
         SdmTestDocumentsProvider.accessRevoked = true
-        val revokedAllocate = allocator().allocate("no-write.bin")
-        assertNull(revokedAllocate.destinationTreeUri)
-        assertEquals(File(downloadsDir, "no-write.bin").absolutePath, revokedAllocate.destinationPath)
-        assertNull(store.read().treeUri)
+        assertTrue(runCatching { allocator().allocate("no-write.bin") }.exceptionOrNull() is java.io.IOException)
+        assertEquals(treeUri(), store.read().treeUri)
 
         persistGrantedTree()
         SdmTestDocumentsProvider.accessRevoked = true
@@ -355,17 +353,14 @@ class StorageAccessRegressionTest {
             parentFile?.mkdirs()
             writeText("kept")
         }
-        val published = publisher().afterLocalFinalize(
-            completed(
-                id = "kept",
-                fileName = "kept.bin",
-                destination = staged.absolutePath,
-            ),
-            staged,
-        )
-        assertNull(published.destinationTreeUri)
-        assertEquals(File(downloadsDir, "kept.bin").absolutePath, published.destinationPath)
-        assertEquals("kept", File(downloadsDir, "kept.bin").readText())
+        val failure = runCatching {
+            publisher().afterLocalFinalize(
+                completed(id = "kept", fileName = "kept.bin", destination = staged.absolutePath),
+                staged,
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is java.io.IOException)
+        assertEquals("kept", staged.readText())
         SdmTestDocumentsProvider.accessRevoked = false
         assertEquals(namesBeforeInaccessibleWrite, childDisplayNames())
         assertFalse("no-write.bin" in childDisplayNames())
@@ -377,11 +372,8 @@ class StorageAccessRegressionTest {
         val missingTree = SdmTestDocumentsProvider.treeUriFor("missing").toString()
         store.persistUserTree(missingTree, "Gone")
         grants.granted.add(missingTree)
-        val lost = allocator().allocate("lost.bin")
-        assertNull(lost.destinationTreeUri)
-        assertEquals(File(downloadsDir, "lost.bin").absolutePath, lost.destinationPath)
-        assertEquals(SaveLocationLabels.DEFAULT, store.read().displayLabel)
-        assertNull(store.read().treeUri)
+        assertTrue(runCatching { allocator().allocate("lost.bin") }.exceptionOrNull() is java.io.IOException)
+        assertEquals(missingTree, store.read().treeUri)
         assertEquals(namesBeforeRevoke, childDisplayNames())
         assertTrue(documentExists(created))
         assertEquals("locked.bin", repository.get("locked")!!.fileName)

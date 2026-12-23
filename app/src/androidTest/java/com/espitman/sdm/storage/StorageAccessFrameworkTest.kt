@@ -110,7 +110,7 @@ class StorageAccessFrameworkTest {
     }
 
     @Test
-    fun saveLocationStoreSurvivesProcessRecreationAndFallsBackWithoutAGrant() {
+    fun saveLocationStoreSurvivesProcessRecreationAndRetainsSelectionWithoutAGrant() {
         val preferences = context.getSharedPreferences("sdm-040-save-location", Context.MODE_PRIVATE)
         preferences.edit().clear().commit()
         val first = SaveLocationStore(preferences)
@@ -131,8 +131,8 @@ class StorageAccessFrameworkTest {
         )
         val recovered = coordinator.validatePersisted()
         assertEquals(SaveLocationRecovery.PermissionRevoked, recovered)
-        assertNull(restored.read().treeUri)
-        assertEquals(SaveLocationLabels.DEFAULT, restored.read().displayLabel)
+        assertEquals(treeUri, restored.read().treeUri)
+        assertEquals("Download", restored.read().displayLabel)
         preferences.edit().clear().commit()
     }
 }

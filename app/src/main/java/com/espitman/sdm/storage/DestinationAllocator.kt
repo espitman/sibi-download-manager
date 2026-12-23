@@ -112,6 +112,7 @@ class SaveLocationDestinationAllocator(
 ) : DestinationAllocator {
     override fun allocate(candidateFileName: String): AllocatedDownloadDestination {
         val resolved = coordinator.resolveForNewDownload()
+        resolved.recovery?.let { throw IOException(it.message) }
         return when (val location = resolved.location) {
             is ActiveSaveLocation.AppSpecific -> AppPrivateDestinationAllocator(appSpecificDirectory).allocate(
                 candidateFileName,
@@ -129,8 +130,7 @@ class SaveLocationDestinationAllocator(
             if (ExternalStorageVolume.isRemovableTree(location.treeUri)) {
                 throw IOException("Connect USB or choose another folder")
             }
-            coordinator.validatePersisted()
-            return AppPrivateDestinationAllocator(appSpecificDirectory).allocate(candidateFileName)
+            throw IOException("Selected folder is unavailable. Check access in Settings.")
         }
         val stagingDir = stagingDirectory(appSpecificDirectory())
         return AppPrivateDestinationAllocator.reserveInDirectory(

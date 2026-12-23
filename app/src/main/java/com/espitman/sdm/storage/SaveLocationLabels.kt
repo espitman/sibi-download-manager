@@ -4,8 +4,17 @@ import java.net.URI
 import java.net.URLDecoder
 
 object SaveLocationLabels {
-    const val DEFAULT = "/Download/SDM"
+    const val DEFAULT = "App / Downloads"
     const val SELECTED_FOLDER_FALLBACK = "Selected folder"
+
+    fun defaultFolderLabel(treeUri: String, label: String?): String {
+        val uri = runCatching { URI(treeUri) }.getOrNull()
+        if (uri?.authority == ExternalStorageVolume.AUTHORITY && uri.path?.startsWith("/tree/primary:") == true) {
+            val path = uri.path.substringAfter("/tree/primary:").trim('/')
+            if ('/' in path) return "/$path"
+        }
+        return fromTree(treeUri, label)
+    }
 
     fun fromTree(treeUri: String, queriedDisplayName: String?): String {
         val queried = queriedDisplayName?.trim()?.takeIf { it.isNotEmpty() && it != "/" }
